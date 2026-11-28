@@ -1,0 +1,873 @@
+[
+ {
+  "id": "d5d5d418-f7f1-42ba-b071-4d18be107aae",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Bike idle pe band ho jaati hai, traffic mein ruk jaati hai",
+  "symptom_aliases": "आइडल पर बंद हो जाती है | আইডলে বন্ধ হয়ে যায় | engine stalls at idle, idle rpm low",
+  "cause": "Idle speed bahut kam set hai, ya carburettor ka pilot jet ganda hai",
+  "checks": [
+   "Accelerator chhodte hi engine band hota hai?",
+   "Garam hone ke baad bhi band hoti hai?"
+  ],
+  "steps": [
+   "Engine 5 minute chala ke garam karo.",
+   "Carburettor pe idle speed screw dhundo aur dheere dheere clockwise ghumao jab tak idle smooth na ho.",
+   "Phir bhi band ho toh carburettor kholo aur pilot jet ko carb cleaner se saaf karo.",
+   "Sab wapas lagao, pipe aur clips check karo.",
+   "Ab idle pe chala ke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Carb cleaner spray",
+    "price": 150
+   }
+  ],
+  "labour_inr": 150,
+  "safety_tags": [
+   "fuel",
+   "hot_engine"
+  ],
+  "confirmations": 12
+ },
+ {
+  "id": "9e795fd9-b591-4190-8f5e-1c1843e996ff",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Bike race hoti hai par speed nahi badhti, clutch slip ho raha hai",
+  "symptom_aliases": "क्लच स्लिप रेस होती है स्पीड नहीं | ক্লাচ স্লিপ করছে | clutch slipping, engine revs but no speed",
+  "cause": "Clutch cable mein free play nahi hai, ya clutch plate ghis gayi hai",
+  "checks": [
+   "Clutch lever mein thoda khel (free play) hai ya bilkul tight hai?",
+   "Chadhai pe zyada slip hota hai?"
+  ],
+  "steps": [
+   "Clutch lever ka free play dekho, lever ke sire pe lagbhag 1 se 2 cm hona chahiye.",
+   "Adjuster se cable set karo jab tak thoda khel na aa jaaye.",
+   "Chala ke dekho. Phir bhi slip ho toh clutch plate kholke check karni padegi.",
+   "Plate ghisi ho toh clutch plate set badlo aur engine oil bhi badlo."
+  ],
+  "parts": [
+   {
+    "name": "Clutch plate set (agar ghisi ho)",
+    "price": 650
+   }
+  ],
+  "labour_inr": 300,
+  "safety_tags": [
+   "hot_engine"
+  ],
+  "confirmations": 7
+ },
+ {
+  "id": "85c951b7-05a1-4987-9ca2-6f689f1a993c",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Bike start nahi ho rahi, kick se bhi nahi, petrol tank mein hai",
+  "symptom_aliases": "स्टार्ट नहीं हो रही किक से भी नहीं पेट्रोल है | স্টার্ট হচ্ছে না কিক দিয়েও না | no start, kick not starting, spark plug, plug",
+  "cause": "Spark plug pe carbon jama hai ya plug geela (fouled) hai, isliye spark kamzor hai",
+  "checks": [
+   "Fuel knob ON pe hai aur tank mein petrol hai?",
+   "Spark plug nikaal ke dekho, tip pe kaala carbon ya geelapan hai?"
+  ],
+  "steps": [
+   "Spark plug cap nikaalo aur plug spanner se plug khol lo.",
+   "Plug ki tip dekho. Kaala carbon ho toh wire brush se saaf karo, geela ho toh kapde se sukha lo.",
+   "Gap check karo, lagbhag 0.6 se 0.7 mm hona chahiye. Feeler gauge se set karo.",
+   "Plug pehle haath se ghuma ke lagao, phir spanner se halka tight karo aur cap laga do.",
+   "Ab kick maar ke start karke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Spark plug (agar purana ghisa hua ho)",
+    "price": 120
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [
+   "fuel",
+   "hot_engine"
+  ],
+  "confirmations": 23
+ },
+ {
+  "id": "89c868a7-ccdf-4533-8d1c-1d75150c0426",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Chain se awaaz aa rahi hai, chalate waqt jhatka lagta hai",
+  "symptom_aliases": "चेन से आवाज़ झटका | চেইন থেকে শব্দ ঝাঁকুনি | chain noise, chain loose, jerk while riding",
+  "cause": "Chain dheeli hai aur sukhi hai (lubrication nahi)",
+  "checks": [
+   "Chain ko beech se upar neeche hilao, bahut zyada khel hai?",
+   "Chain sukhi aur zang wali dikh rahi hai?"
+  ],
+  "steps": [
+   "Bike main stand pe lagao, engine band rakho.",
+   "Rear axle nut dheela karo.",
+   "Dono taraf ke adjuster barabar ghuma ke manual mein diya slack set karo.",
+   "Axle nut tight karo aur wheel seedha hai yeh check karo.",
+   "Chain pe chain lube spray karo aur wheel ghuma ke poori chain pe lagao."
+  ],
+  "parts": [
+   {
+    "name": "Chain lube spray",
+    "price": 200
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [],
+  "confirmations": 14
+ },
+ {
+  "id": "9157ec54-d880-4067-91b8-2da870a590b7",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Headlight nahi jal rahi",
+  "symptom_aliases": "हेडलाइट नहीं जल रही | হেডলাইট জ্বলছে না | headlight not working, bulb fused",
+  "cause": "Headlight bulb fuse ho gaya hai, ya fuse / connector dheela hai",
+  "checks": [
+   "Horn aur indicator chal rahe hain?",
+   "Dipper switch dono position mein light band hai?"
+  ],
+  "steps": [
+   "Ignition band karo. Headlight ka visor kholo.",
+   "Bulb nikaal ke filament dekho, toota ho toh naya bulb lagao.",
+   "Bulb theek ho toh connector aur fuse box ka fuse check karo.",
+   "Fuse udda ho toh same rating ka naya fuse lagao.",
+   "Ignition on karke light check karo."
+  ],
+  "parts": [
+   {
+    "name": "Headlight bulb",
+    "price": 90
+   }
+  ],
+  "labour_inr": 50,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 10
+ },
+ {
+  "id": "7dceee1e-dc22-4225-aae6-d156d7be959f",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Mileage kam ho gaya hai aur pickup bhi kam hai",
+  "symptom_aliases": "माइलेज कम हो गया पिकअप कम | মাইলেজ কমে গেছে পিকআপ কম | low mileage, poor pickup, air filter dirty",
+  "cause": "Air filter bahut ganda / choke hai, engine ko hawa kam mil rahi hai",
+  "checks": [
+   "Air filter last kab badla tha, 6 mahine se zyada?",
+   "Silencer se kaala dhuaan aa raha hai?"
+  ],
+  "steps": [
+   "Side panel kholo aur air filter box ka cover nikaalo.",
+   "Filter nikaal ke dekho. Bahut kaala ya tel wala ho toh badal do.",
+   "Box ke andar ka kachra kapde se saaf karo.",
+   "Naya filter sahi direction mein lagao aur cover band karo.",
+   "Tyre pressure aur chain bhi ek baar check kar lo."
+  ],
+  "parts": [
+   {
+    "name": "Air filter",
+    "price": 180
+   }
+  ],
+  "labour_inr": 80,
+  "safety_tags": [],
+  "confirmations": 18
+ },
+ {
+  "id": "26d6efad-ad55-46db-b8cf-0d3c69b19aec",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Self dabane pe sirf tik tik awaaz aati hai, engine nahi ghoomta",
+  "symptom_aliases": "सेल्फ दबाने पर टिक टिक आवाज़ | সেলফ দিলে টিক টিক শব্দ | clicking sound on self start, starter relay",
+  "cause": "Starter relay kharab hai ya uske connector dheele hain (battery theek hai)",
+  "checks": [
+   "Horn aur headlight theek chal rahe hain?",
+   "Self dabane pe tik tik awaaz relay ke paas se aa rahi hai?"
+  ],
+  "steps": [
+   "Ignition band karo. Starter relay dhundo, battery ke paas chhota dabba hota hai.",
+   "Relay ka connector nikaal ke dekho, pin kaale ya dheele toh nahi.",
+   "Connector saaf karke wapas pakka lagao.",
+   "Phir bhi tik tik aaye toh relay badal do.",
+   "Ab self start karke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Starter relay",
+    "price": 250
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 9
+ },
+ {
+  "id": "326f4186-720b-4153-be4e-87118525ef05",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Self start kaam nahi kar raha, kick se start ho jaati hai",
+  "symptom_aliases": "सेल्फ स्टार्ट नहीं हो रहा किक से हो जाता है बैटरी | সেলফ স্টার্ট হচ্ছে না | self start not working, battery weak, horn weak",
+  "cause": "Battery kamzor hai ya battery terminal dheele / zang lage hue hain",
+  "checks": [
+   "Horn bajao, awaaz kamzor ya dheemi hai?",
+   "Battery terminal pe safed ya hara zang dikh raha hai?"
+  ],
+  "steps": [
+   "Ignition band karo. Battery cover kholo.",
+   "Terminal kholne ho toh pehle negative, yaani kaala, nikaalo. Phir positive.",
+   "Terminal pe zang ho toh garam paani aur brush se saaf karo, sukha ke thoda grease laga do.",
+   "Pehle positive, phir negative wapas tight karo.",
+   "Horn kamzor hi rahe toh battery charge karo ya badlo. Ab self start dabake dekho."
+  ],
+  "parts": [
+   {
+    "name": "Battery 12V (agar charge na pakde)",
+    "price": 1400
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 31
+ },
+ {
+  "id": "8778763a-2375-4b9e-8391-7c6c59e8085c",
+  "trade": "bike",
+  "model": "Splendor Plus",
+  "model_key": "splendor",
+  "symptom": "Start nahi ho rahi, spark aa raha hai par petrol nahi pahunch raha",
+  "symptom_aliases": "पेट्रोल नहीं पहुँच रहा फ्यूल नॉब | তেল আসছে না | fuel not reaching, fuel cock off, fuel pipe choke, fuel filter",
+  "cause": "Fuel knob OFF pe hai, ya petrol pipe / fuel filter choke hai",
+  "checks": [
+   "Fuel knob ON ya RES pe hai?",
+   "Petrol pipe nikaal ke bottle mein dekho, petrol barabar aa raha hai?"
+  ],
+  "steps": [
+   "Engine band rakho aur fuel knob ON pe karo. Petrol kam ho toh RES pe karo.",
+   "Carburettor ki taraf se petrol pipe nikaalo aur ek chhoti bottle mein dhaar dekho.",
+   "Dhaar patli ya band ho toh pipe aur inline filter mein kachra dekho, filter badal do.",
+   "Pipe wapas lagao, clip tight karo, leak na ho yeh check karo.",
+   "Ab start karke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Inline fuel filter",
+    "price": 60
+   }
+  ],
+  "labour_inr": 80,
+  "safety_tags": [
+   "fuel"
+  ],
+  "confirmations": 11
+ },
+ {
+  "id": "eb8d9924-8264-4af8-bfd1-32b4f0a57a22",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Accelerator chhodne pe wapas nahi aata, race atak jaati hai",
+  "symptom_aliases": "एक्सेलेरेटर अटक रहा केबल | এক্সিলারেটর আটকে যাচ্ছে | throttle sticking, accelerator cable stuck",
+  "cause": "Accelerator cable sukhi ya ghisi hai, ya throttle grip ke andar kachra hai",
+  "checks": [
+   "Engine band karke grip ghumane pe bhi atakta hai?",
+   "Handle ghumane pe race badh jaati hai?"
+  ],
+  "steps": [
+   "Engine band karo. Theek hone tak bike mat chalao.",
+   "Throttle grip ka cover kholke andar kachra saaf karo.",
+   "Cable mein lube daalo aur grip ghuma ke dekho.",
+   "Cable ghisi ya toote taar dikhe toh nayi cable lagao.",
+   "Free play set karo, grip chhodte hi wapas aana chahiye."
+  ],
+  "parts": [
+   {
+    "name": "Accelerator cable",
+    "price": 180
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [],
+  "confirmations": 6
+ },
+ {
+  "id": "84c110be-d77b-48d1-a7c2-f4ac88a554f5",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Accelerator dene pe bike jhatke khaati hai, beech beech mein band hoti hai",
+  "symptom_aliases": "झटके एक्सेलेरेटर मिसफायर | ঝাঁকুনি মিসফায়ার | misfire, jerking on acceleration, plug cap loose",
+  "cause": "Spark plug cap dheela hai, plug ghisa hai ya petrol mein kachra / paani hai",
+  "checks": [
+   "Plug cap hilane pe engine ki awaaz badalti hai?",
+   "Petrol kahan se bharwaya tha, tank mein paani toh nahi?"
+  ],
+  "steps": [
+   "Engine band karke plug cap ko pakka dabao.",
+   "Plug nikaalke dekho, ghisa ho toh badlo.",
+   "Fuel filter aur carburettor ke neeche ka drain dekho, paani ya kachra ho toh nikaalo.",
+   "Sab theek karke chala ke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Spark plug",
+    "price": 120
+   }
+  ],
+  "labour_inr": 150,
+  "safety_tags": [
+   "fuel",
+   "hot_engine"
+  ],
+  "confirmations": 15
+ },
+ {
+  "id": "db78fc8b-050a-4bce-9028-49a96497d896",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Battery baar baar discharge ho jaati hai, nayi battery bhi down ho jaati hai",
+  "symptom_aliases": "बैटरी बार बार डिस्चार्ज चार्जिंग | ব্যাটারি বারবার ডাউন | battery draining, not charging, regulator rectifier",
+  "cause": "Charging nahi ho rahi (regulator rectifier kharab) ya kahin current leak hai",
+  "checks": [
+   "Engine chalte waqt battery pe meter se voltage 13.5 se kam aata hai?",
+   "Bike band rehne pe bhi battery 1-2 din mein down hoti hai?"
+  ],
+  "steps": [
+   "Multimeter se band engine pe battery voltage dekho.",
+   "Engine chala ke race do aur voltage dekho, lagbhag 13.5 se 14.5 hona chahiye.",
+   "Kam aaye toh regulator rectifier ka connector dekho, jala ya dheela toh nahi.",
+   "Connector theek ho toh regulator rectifier badlo.",
+   "Battery poori charge karke do din baad phir check karo."
+  ],
+  "parts": [
+   {
+    "name": "Regulator rectifier",
+    "price": 550
+   }
+  ],
+  "labour_inr": 150,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 14
+ },
+ {
+  "id": "518ce604-f592-463b-a77f-5dfb995551d4",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Brake kam lag raha hai, lever ya pedal bahut neeche tak jaata hai",
+  "symptom_aliases": "ब्रेक कम लग रहा | ব্রেক কম ধরছে | brake weak, brake lever travel, drum brake adjust, brake shoe worn",
+  "cause": "Drum brake ka adjustment dheela hai ya brake shoe ghis gaye hain",
+  "checks": [
+   "Drum brake hai ya disc brake?",
+   "Adjuster nut ghumane ke baad bhi brake kam lagta hai?"
+  ],
+  "steps": [
+   "Bike main stand pe lagao.",
+   "Drum ke paas wala adjuster nut thoda thoda clockwise ghumao, jab tak wheel ghumate waqt halka sa ragad na aaye.",
+   "Wheel free ghoomna chahiye, brake jam nahi hona chahiye.",
+   "Phir bhi kam lage toh wheel kholke brake shoe dekho, ghise ho toh set badlo.",
+   "Chalane se pehle dheere chala ke brake check karo."
+  ],
+  "parts": [
+   {
+    "name": "Brake shoe set",
+    "price": 300
+   }
+  ],
+  "labour_inr": 150,
+  "safety_tags": [],
+  "confirmations": 20
+ },
+ {
+  "id": "e59a6115-adf5-412b-ad88-3f6740ebd80c",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Brake lagane pe cheekh jaisi awaaz aati hai",
+  "symptom_aliases": "ब्रेक से आवाज़ चीख | ব্রেক দিলে শব্দ | brake squeal, brake noise, glazed brake shoe",
+  "cause": "Brake shoe ya pad pe dhool jami hai ya sataah chikni (glazed) ho gayi hai",
+  "checks": [
+   "Awaaz aage ke brake se hai ya peeche se?",
+   "Barish ke baad zyada awaaz aati hai?"
+  ],
+  "steps": [
+   "Wheel kholke drum ya disc se dhool saaf karo.",
+   "Brake shoe ki chikni sataah ko regmaal se halka ghiso.",
+   "Shoe bahut patle ho toh badlo.",
+   "Sab wapas lagao aur adjuster set karo.",
+   "Dheere chala ke brake check karo."
+  ],
+  "parts": [],
+  "labour_inr": 150,
+  "safety_tags": [],
+  "confirmations": 9
+ },
+ {
+  "id": "f828c543-7654-4815-946f-d614e09a4275",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Carburettor se petrol tapak raha hai, petrol ki smell aa rahi hai",
+  "symptom_aliases": "कार्बोरेटर से पेट्रोल टपक रहा | কার্বুরেটর থেকে তেল পড়ছে | petrol leak, carburettor overflow, float stuck",
+  "cause": "Carburettor ka float ya needle atka hai, isliye petrol overflow ho raha hai",
+  "checks": [
+   "Petrol overflow pipe se tapak raha hai?",
+   "Bike khadi rehne pe bhi tapakta hai?"
+  ],
+  "steps": [
+   "Engine band karo aur thanda hone do, aas paas koi aag ya beedi nahi honi chahiye.",
+   "Fuel knob OFF karo.",
+   "Carburettor ki float bowl kholke float aur needle saaf karo.",
+   "Needle ghisi ho toh float needle kit badlo.",
+   "Sab wapas lagao, fuel knob ON karke leak dekho."
+  ],
+  "parts": [
+   {
+    "name": "Float needle kit",
+    "price": 200
+   }
+  ],
+  "labour_inr": 200,
+  "safety_tags": [
+   "fuel"
+  ],
+  "confirmations": 8
+ },
+ {
+  "id": "ce0b6136-cf51-4795-a9cb-8c13936fc459",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Chain baar baar dheeli ho jaati hai aur sprocket ke daant ghise dikh rahe hain",
+  "symptom_aliases": "चेन बार बार ढीली स्प्रोकेट | চেইন বারবার ঢিলে | chain stretching, sprocket worn, chain sprocket kit",
+  "cause": "Chain aur sprocket set ghis gaya hai, adjust karne se kaam nahi chalega",
+  "checks": [
+   "Sprocket ke daant nukeele ya hook jaise ho gaye hain?",
+   "Adjuster aakhri tak pahunch gaya hai?"
+  ],
+  "steps": [
+   "Bike main stand pe lagao, engine band rakho.",
+   "Sprocket ke daant dekho, nukeele ho toh poora kit badlana padega.",
+   "Rear wheel aur front sprocket cover kholke purana chain sprocket set nikaalo.",
+   "Naya set lagao, chain ka slack set karo aur lube lagao.",
+   "Wheel seedha hai yeh check karke chala ke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Chain sprocket kit",
+    "price": 1200
+   }
+  ],
+  "labour_inr": 300,
+  "safety_tags": [],
+  "confirmations": 10
+ },
+ {
+  "id": "574ddc77-4b7f-4b5f-bf89-66654fffc12a",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Engine garam ho raha hai aur awaaz zyada aa rahi hai",
+  "symptom_aliases": "इंजन गरम आवाज़ ऑयल | ইঞ্জিন গরম শব্দ | engine overheating, engine noise, low engine oil",
+  "cause": "Engine oil kam hai ya bahut purana ho gaya hai",
+  "checks": [
+   "Dipstick se oil level dekho, MIN ke neeche hai?",
+   "Oil last kab badla tha?"
+  ],
+  "steps": [
+   "Engine band karo aur thanda hone do.",
+   "Bike seedhi khadi karke dipstick nikaalo, saaf karke wapas daalo aur level dekho.",
+   "Level kam ho toh sahi grade ka oil MIN aur MAX ke beech tak bharo.",
+   "Oil bahut kaala ho toh poora oil change karo.",
+   "Engine chala ke awaaz dobara suno."
+  ],
+  "parts": [
+   {
+    "name": "Engine oil 1L",
+    "price": 380
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [
+   "hot_engine"
+  ],
+  "confirmations": 8
+ },
+ {
+  "id": "8bbc2614-3cf5-4e90-b67f-f1ef8284e602",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Engine ke neeche se oil tapak raha hai",
+  "symptom_aliases": "इंजन ऑयल लीक | ইঞ্জিন অয়েল লিক | engine oil leak, drain bolt, gasket leak",
+  "cause": "Drain bolt ka washer kharab hai ya kisi gasket se leak hai",
+  "checks": [
+   "Oil drain bolt ke paas se tapak raha hai?",
+   "Oil change ke baad shuru hua?"
+  ],
+  "steps": [
+   "Engine thanda hone do.",
+   "Neeche se dekho oil kahan se aa raha hai, kapde se saaf karke dobara dekho.",
+   "Drain bolt se ho toh naya washer lagake bolt tight karo.",
+   "Kisi cover se ho toh us gasket ko badlo.",
+   "Oil level check karke kam ho toh bharo."
+  ],
+  "parts": [
+   {
+    "name": "Drain bolt washer",
+    "price": 20
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [
+   "hot_engine"
+  ],
+  "confirmations": 7
+ },
+ {
+  "id": "70ee5be6-2793-4b33-b024-7eb0a1844518",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Headlight dhundhli jal rahi hai ya race dene pe tez-dheemi hoti hai",
+  "symptom_aliases": "हेडलाइट धुंधली फ्लिकर | হেডলাইট কম আলো | headlight dim, flickering, voltage problem",
+  "cause": "Connector ya earthing dheeli hai, ya charging system theek se kaam nahi kar raha",
+  "checks": [
+   "Horn bhi dheema bajta hai?",
+   "Handle ghumane pe light jhapakti hai?"
+  ],
+  "steps": [
+   "Ignition band karke headlight ka connector aur earthing point dekho.",
+   "Zang ho toh saaf karke pakka lagao.",
+   "Battery terminal tight karo.",
+   "Phir bhi dhundhli ho toh charging voltage meter se check karo."
+  ],
+  "parts": [],
+  "labour_inr": 100,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 9
+ },
+ {
+  "id": "402d1b1f-aef4-4558-9bda-cc4894aea93b",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Horn nahi baj raha",
+  "symptom_aliases": "हॉर्न नहीं बज रहा | হর্ন বাজছে না | horn not working, horn switch, horn fuse",
+  "cause": "Horn ka connector dheela hai, switch kharab hai ya horn khud kharab hai",
+  "checks": [
+   "Headlight aur indicator chal rahe hain?",
+   "Horn switch dabane pe koi tik ki awaaz bhi nahi aati?"
+  ],
+  "steps": [
+   "Ignition on karo aur horn ka connector dekho, dheela ho toh pakka lagao.",
+   "Fuse box mein fuse dekho, udda ho toh same rating ka lagao.",
+   "Horn switch ke taar dekho.",
+   "Phir bhi na baje toh horn badlo."
+  ],
+  "parts": [
+   {
+    "name": "Horn",
+    "price": 200
+   }
+  ],
+  "labour_inr": 60,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 11
+ },
+ {
+  "id": "2d18e34e-afb0-480b-a2f1-a74c772d2096",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Indicator bahut tez blink kar raha hai ya ek taraf ka nahi jal raha",
+  "symptom_aliases": "इंडिकेटर तेज़ ब्लिंक | ইন্ডিকেটর জোরে জ্বলছে | indicator fast blinking, hyper flash, indicator bulb fused",
+  "cause": "Us taraf ka koi indicator bulb fuse ho gaya hai",
+  "checks": [
+   "Tez blink ek hi taraf hota hai?",
+   "Us taraf ke aage aur peeche dono bulb jal rahe hain?"
+  ],
+  "steps": [
+   "Jis taraf tez blink hai, us taraf ke aage aur peeche ke bulb dekho.",
+   "Jo bulb nahi jal raha uska cover kholo.",
+   "Bulb nikaalke filament dekho, toota ho toh same watt ka naya lagao.",
+   "Holder mein zang ho toh saaf karo.",
+   "Indicator chala ke blink normal hai yeh dekho."
+  ],
+  "parts": [
+   {
+    "name": "Indicator bulb",
+    "price": 30
+   }
+  ],
+  "labour_inr": 40,
+  "safety_tags": [],
+  "confirmations": 13
+ },
+ {
+  "id": "76930844-0d3a-41de-ab45-5d79b3c98836",
+  "trade": "bike",
+  "model": "Scooter (Activa type)",
+  "model_key": null,
+  "symptom": "Scooter ka self start nahi ho raha, kick se ho jaata hai",
+  "symptom_aliases": "स्कूटर सेल्फ स्टार्ट नहीं ब्रेक स्विच | স্কুটার সেলফ স্টার্ট হচ্ছে না | scooter self start not working, brake lever switch, activa self",
+  "cause": "Self start ke liye brake lever dabana padta hai; brake switch kharab hai ya lever dabaya nahi",
+  "checks": [
+   "Self dabate waqt brake lever bhi dabaya tha?",
+   "Brake dabane pe peeche ki brake light jalti hai?"
+  ],
+  "steps": [
+   "Ignition on karo aur brake lever poora dabake self dabao.",
+   "Brake light check karo. Nahi jalti toh brake switch ka connector dekho.",
+   "Connector saaf karke pakka lagao.",
+   "Phir bhi light na jale toh brake switch badlo.",
+   "Brake dabake self start karke dekho."
+  ],
+  "parts": [
+   {
+    "name": "Brake light switch",
+    "price": 120
+   }
+  ],
+  "labour_inr": 80,
+  "safety_tags": [
+   "battery"
+  ],
+  "confirmations": 16
+ },
+ {
+  "id": "5a43119d-23b8-449b-98a6-a027ba48c6de",
+  "trade": "bike",
+  "model": "Scooter (Activa type)",
+  "model_key": null,
+  "symptom": "Scooter race karne pe awaaz aati hai par speed aur pickup nahi badhta",
+  "symptom_aliases": "स्कूटर पिकअप कम बेल्ट | স্কুটার পিকআপ কম বেল্ট | scooter poor pickup, cvt belt worn, variator rollers",
+  "cause": "CVT belt ghis gayi hai ya variator ke rollers ghise hue hain",
+  "checks": [
+   "Belt last kab badli thi, 20 hazaar km se zyada?",
+   "Race dene pe engine ki awaaz badhti hai par scooter dheere chalta hai?"
+  ],
+  "steps": [
+   "Scooter main stand pe lagao, engine band aur thanda hone do.",
+   "CVT cover ke bolt kholke cover nikaalo.",
+   "Belt dekho: daraar, chikna ya patla ho toh belt badlo.",
+   "Variator kholke rollers dekho, ek taraf se flat ho toh rollers ka set badlo.",
+   "Sab wapas kas ke chala ke pickup dekho."
+  ],
+  "parts": [
+   {
+    "name": "CVT belt",
+    "price": 900
+   },
+   {
+    "name": "Roller set",
+    "price": 350
+   }
+  ],
+  "labour_inr": 400,
+  "safety_tags": [
+   "hot_engine"
+  ],
+  "confirmations": 12
+ },
+ {
+  "id": "72edc404-5fa7-45c8-a3e1-ac6c3f4a0f13",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Thand mein subah bike start nahi hoti, garam hone ke baad theek chalti hai",
+  "symptom_aliases": "ठंड में स्टार्ट नहीं चोक | ঠান্ডায় স্টার্ট হয় না চোক | cold start problem, choke, winter starting",
+  "cause": "Thande engine ko zyada petrol chahiye, choke use nahi ho raha ya choke cable atka hai",
+  "checks": [
+   "Choke lagake start kiya tha?",
+   "Choke lever kheenchne pe cable aage peeche hota hai?"
+  ],
+  "steps": [
+   "Choke lever poora kheencho aur kick ya self se start karo.",
+   "Engine 1-2 minute chalne do, phir choke dheere dheere band karo.",
+   "Choke lever kaam na kare toh carburettor ke paas choke cable dekho.",
+   "Cable atki ho toh lube lagao ya cable badlo."
+  ],
+  "parts": [
+   {
+    "name": "Choke cable",
+    "price": 150
+   }
+  ],
+  "labour_inr": 100,
+  "safety_tags": [
+   "fuel"
+  ],
+  "confirmations": 18
+ },
+ {
+  "id": "789d445b-b005-4333-ac8f-b2ecdea0d63f",
+  "trade": "bike",
+  "model": null,
+  "model_key": null,
+  "symptom": "Tyre ki hawa baar baar kam ho jaati hai, puncture lag raha hai",
+  "symptom_aliases": "टायर हवा कम पंचर | টায়ারে হাওয়া কমে যায় পাংচার | puncture, tyre losing air, tube leak, valve leak",
+  "cause": "Tube mein puncture hai ya valve dheela / kharab hai",
+  "checks": [
+   "Ek din mein hawa nikal jaati hai ya turant?",
+   "Valve pe thook ya sabun lagane pe bulbule aate hain?"
+  ],
+  "steps": [
+   "Hawa bharke tyre pe aur valve pe sabun ka paani lagao, bulbule dekho.",
+   "Valve se bulbule aaye toh valve core tight karo ya badlo.",
+   "Tyre se bulbule aaye toh wheel nikaal ke tube bahar nikaalo.",
+   "Tube ko paani mein dubaake chhed dhundo, patch lagao ya tube badlo.",
+   "Tyre ke andar kaanta ya keel toh nahi, haath se dhyan se dekho, phir sab wapas lagao."
+  ],
+  "parts": [
+   {
+    "name": "Tube",
+    "price": 250
+   }
+  ],
+  "labour_inr": 80,
+  "safety_tags": [],
+  "confirmations": 24
+ },
+ {
+  "id": "e5cc76b1-045f-4d44-9b0a-34d231d67a23",
+  "trade": "ac",
+  "model": "Inverter split AC",
+  "model_key": null,
+  "symptom": "AC thanda nahi kar raha, outdoor ka fan chal raha hai",
+  "symptom_aliases": "एसी ठंडा नहीं कर रहा | এসি ঠান্ডা করছে না | ac not cooling, filter dirty, coil dirty",
+  "cause": "Indoor filter aur cooling coil bahut gande hain, ya outdoor condenser par dhool jami hai",
+  "checks": [
+   "Indoor filter last kab saaf hua tha, ek mahine se zyada?",
+   "Outdoor unit ki jaali pe dhool ya patte jame hain?"
+  ],
+  "steps": [
+   "AC ka remote se band karo, phir main switch aur MCB band karo.",
+   "Indoor ka front panel kholke dono filter nikaalo aur paani se dhokar sukhao.",
+   "Cooling coil pe coil cleaner spray karo, PCB aur wiring ko plastic se dhak ke.",
+   "Outdoor unit ki jaali aur condenser ko halke pressure se dho lo.",
+   "Sab sukhne ke baad power on karke 15 minute mein cooling dekho."
+  ],
+  "parts": [
+   {
+    "name": "Coil cleaner",
+    "price": 250
+   }
+  ],
+  "labour_inr": 500,
+  "safety_tags": [
+   "mains"
+  ],
+  "confirmations": 27
+ },
+ {
+  "id": "9edee8e9-fbc2-4c67-93d0-3c52c5532f79",
+  "trade": "ac",
+  "model": "Inverter split AC",
+  "model_key": null,
+  "symptom": "Cooling kam hai aur pipe pe barf jam rahi hai",
+  "symptom_aliases": "पाइप पर बर्फ गैस कम | পাইপে বরফ গ্যাস কম | ice on pipe, low gas, refrigerant leak",
+  "cause": "Refrigerant (gas) kam hai, kahin leak hai",
+  "checks": [
+   "Indoor ya outdoor pipe pe barf dikh rahi hai?",
+   "Pipe joints pe tel jaisa daag hai?"
+  ],
+  "steps": [
+   "Leak dhundhne ke liye joints pe sabun ka paani lagao, bulbule dekho.",
+   "Leak mile toh flare ya brazing ka kaam trained technician hi kare.",
+   "Leak theek hone ke baad system ka vacuum karo.",
+   "Nameplate pe likhi gas aur quantity hi bharo, R32 ya R410A alag hain, mix mat karo.",
+   "Gas bharne ke baad pressure aur cooling check karo."
+  ],
+  "parts": [
+   {
+    "name": "Refrigerant top-up (R32)",
+    "price": 1800
+   }
+  ],
+  "labour_inr": 800,
+  "safety_tags": [
+   "mains",
+   "refrigerant"
+  ],
+  "confirmations": 13
+ },
+ {
+  "id": "1c631eae-b4b2-4757-a325-7457a3684ff3",
+  "trade": "ac",
+  "model": "Inverter split AC",
+  "model_key": null,
+  "symptom": "Indoor chal raha hai par outdoor unit start nahi ho raha, light blink kar rahi hai",
+  "symptom_aliases": "आउटडोर यूनिट चालू नहीं एरर कोड ब्लिंक | আউটডোর চালু হচ্ছে না এরর কোড | outdoor unit not starting, error code blinking, communication error",
+  "cause": "Voltage kam hai / stabilizer problem, ya indoor-outdoor connecting wire dheela hai; error code se pakka hoga",
+  "checks": [
+   "Display pe koi error code aa raha hai? Kaunsa?",
+   "Ghar mein voltage kam hai ya stabilizer laga hai?"
+  ],
+  "steps": [
+   "Display ka error code note karo aur us brand ke manual mein dekho.",
+   "Pehle main switch aur MCB band karo.",
+   "Outdoor unit ka terminal cover kholke connecting wires dekho, dheele ya jale toh nahi.",
+   "Wires tight karo, jale ho toh badlo.",
+   "Voltage check sirf trained technician meter se kare. Stabilizer ka output bhi check karo."
+  ],
+  "parts": [
+   {
+    "name": "Connecting wire (per metre)",
+    "price": 60
+   }
+  ],
+  "labour_inr": 400,
+  "safety_tags": [
+   "mains"
+  ],
+  "confirmations": 8
+ },
+ {
+  "id": "0189e65f-04ad-485f-9965-879a3b01c34f",
+  "trade": "ac",
+  "model": "Inverter split AC",
+  "model_key": null,
+  "symptom": "Indoor unit se paani tapak raha hai",
+  "symptom_aliases": "इनडोर यूनिट से पानी टपक रहा | ইনডোর থেকে জল পড়ছে | water leaking from indoor unit, drain pipe blocked",
+  "cause": "Drain pipe choke hai ya drain tray mein kachra hai",
+  "checks": [
+   "Bahar wali drain pipe se paani nikal raha hai?",
+   "Pipe kahin mudi hui ya upar ki taraf toh nahi ja rahi?"
+  ],
+  "steps": [
+   "AC aur MCB band karo.",
+   "Bahar drain pipe ka sira dekho, mud ya kachra ho toh nikaalo.",
+   "Pipe mein se hawa ya pump se blockage nikaalo.",
+   "Indoor panel kholke drain tray saaf karo.",
+   "AC chala ke dekho ki paani pipe se bahar ja raha hai."
+  ],
+  "parts": [],
+  "labour_inr": 400,
+  "safety_tags": [
+   "mains"
+  ],
+  "confirmations": 19
+ }
+]

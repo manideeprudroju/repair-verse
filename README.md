@@ -1,0 +1,131 @@
+# RepairVerse
+
+**A hands-free voice assistant for India's independent mechanics.** A mechanic describes the fault out loud in Hinglish or Bangla. RepairVerse asks one diagnostic question at a time and draws on fixes from a shared knowledge base. It talks the mechanic through the repair step by step and prepares the customer's bill in WhatsApp. Every repair the mechanic confirms is recorded against the fix that was used.
+
+Built for the Scaler × Wispr Flow hackathon by Anirban, Manideep and Rathan. Demo trades: two-wheelers (Hero Splendor is the hero flow) and inverter split ACs.
+
+> Live demo: `<vercel-url>` · Video: `<youtube-url>`
+
+## Why
+
+A roadside mechanic's hands are covered in grease, so typing into a phone doesn't work. What he knows is in his head, and the shop down the road solved the same fault yesterday. RepairVerse makes that shared knowledge speakable.
+
+## How it works
+
+```mermaid
+flowchart LR
+    M([Mechanic speaks]) --> STT[Speech to text<br/>Web Speech API]
+    STT --> O{Orchestrator<br/>phase-aware rules}
+    O -- "clear haan / nahi" --> B[Pre-computed answer<br/>0 LLM calls]
+    O -- "ho gaya" --> G[Guide: next stored step<br/>0 LLM calls]
+    O -- new info --> R[Recall<br/>pgvector + full-text + RRF<br/>relevance-gated]
+    R --> D[Diagnosis agent<br/>1 streamed LLM call<br/>typed + validated]
+    R -. "no match" .-> W{Ask first:<br/>search the internet?}
+    W -- haan --> T[Tavily web search<br/>results marked unverified] --> D
+    W -- nahi --> D
+    O -- "explicit: fixed" --> J[JobCard: parts used,<br/>labour, number, approval]
+    B & G & D & J --> S[Safety gate<br/>blocks speech AND progress]
+    S --> TTS([Spoken reply])
+    O -. "fixed / not fixed" .-> C[Outcome: +1 success or failure<br/>new fixes go to review]
+```
+
+**Principle: the LLM proposes, code validates, the state machine decides.**
+
+- **Orchestrator (rules, not an LLM).** Short replies like *haan / nahi / ho gaya / phir se* are matched in Latin, Devanagari and Bengali script. The rules depend on the phase, and they're strict. A reply only skips the model when it is unambiguous. "Haan abhi bhi problem hai" or "ho gaya, start nahi hua" are never treated as yes. "Ok" never advances a step.
+- **Recall.** One Postgres function (`match_fixes`) filters by vehicle model, so a Passion never gets Splendor-only fixes. It runs vector search (multilingual Gemini embeddings) and full-text search, and drops weak matches. It merges the results with reciprocal-rank fusion and ranks by success rate (successes and failures). It searches again when the mechanic mentions new symptoms.
+- **Diagnosis agent: at most one LLM call per turn.** The call streams a spoken line first, then a JSON decision. That decision is validated against Pydantic schemas before anything changes, and nothing the model wrote is spoken until it validates (short replies stay instant; a model turn waits well under a second on Groq). It includes the full reply for *both* haan and nahi, so the next turn is answered instantly. Invalid, cut-off or unsafe output never changes the job's phase, fix or step.
+- **Ask-first web research (human in the loop).** When the knowledge base has nothing for a complaint, the assistant asks *"Internet pe jaldi search karun?"* and searches only on a yes (Tavily, 1 credit). Results go to the model as untrusted data, the answer starts with *"Internet ke hisaab se…"* in plain workshop words, and the sources are shown on screen. Steps that come from the web pass the same safety gate and are saved as `unverified` with their source links. For ACs, web steps are never read out; the mechanic is sent to a trained technician.
+- **Guide.** The stored steps of a fix are read out one by one, and "ho gaya" moves to the next. No LLM is used for this.
+- **Safety gate.** Every sentence passes through code that blocks dangerous advice (fuse bypass, live-mains work, earthing removal, mixing refrigerants) in either word order. It also adds a one-time warning before fuel, battery, hot-engine, mains or refrigerant work. A blocked sentence also cancels the decision that came with it. For AC work, the model may not invent procedures: the app sends the mechanic to a trained technician.
+- **Repair verification, then billing.** "Is it fixed?" needs an explicit yes, and the outcome is recorded right then, before any bill. Questions ("Is it fixed?"), past tense ("Fixed yesterday"), doubt ("shayad") and contradictions ("Start ho gaya, smoke aa raha hai") get a clarifying question, never a bill. The bill asks whether each part was actually replaced, takes labour only when the mechanic says an amount (negative, multiple or out-of-range values are refused, and a phone number is never read as labour), reads the number back, and waits for a final yes. It then opens WhatsApp with the bill written out for the mechanic to send.
+- **Knowledge integrity.** Each job records an outcome at most once per fix, enforced by the database. Fixes the system learns from custom steps are saved as `unverified` and never used for live guidance until reviewed (migration 002 also moves any older learned fixes from `demo` to `unverified`). Simulated confirmation counts are labelled as demo data both when spoken and on screen.
+
+Each turn's badge in the UI shows which path ran: `INSTANT · pre-computed`, `STEP 2/5`, `1 LLM CALL · heard in N ms` (measured from sending to the first audible word) or `SAFETY GATE · blocked`.
+
+## Reliability and security
+
+- **Retries are safe.** Each utterance has a client `request_id` and the expected turn number (both required). The client keeps the same `request_id` until `turn_end`; a retry replays the same answer, and a stale turn is rejected with 409. The client never answers a 409 by resending under a new id: it fetches the job state and asks the mechanic to repeat. A stream that ends without `turn_end` counts as a failure, not a finished turn. A retried "ho gaya" never skips a step.
+- **Disconnects don't lose work.** A turn runs on the server independently of the HTTP stream. The phone can drop the connection and the turn still completes, is saved, and can be replayed.
+- **Restarts don't lose jobs.** The finished state, its version (turn number) and the replay data are written to Supabase in one row update *before* `turn_end` is sent, guarded so an older write can never overwrite a newer turn. After a restart the job, and the last answer for a retry, are restored from that row.
+- **Abuse limits.** Every job has a signed token (`X-Job-Token`). There are per-IP rate limits, a turn cap per job, and an active-job cap. Live LLM calls have priority over background work. The mechanic's identity is set by the server.
+- **Privacy.** Phone numbers are masked (last 4 digits kept) before anything is written: transcripts, logs, saved job state and the bill. The full number goes only to the phone, inside the WhatsApp link.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| App | React + TypeScript PWA (Vite) on Vercel |
+| Voice | Web Speech API (hi-IN / bn-IN / en-IN) for listening, `speechSynthesis` for replies, quick-reply buttons, and a typed input that works with the Wispr Flow keyboard |
+| Agents | FastAPI + LangGraph on Render (Singapore) |
+| LLM | Groq `llama-3.3-70b-versatile` via the OpenAI-compatible API; DeepInfra `meta-llama/Llama-3.3-70B-Instruct-Turbo` as a drop-in backup (one env var) |
+| Knowledge | Supabase Postgres + pgvector (Singapore, next to the API), `gemini-embedding-001` at 768 dims |
+| Web research | Tavily Search API (basic depth), only after the mechanic says yes |
+
+## Repo layout
+
+```
+api/        FastAPI + LangGraph agents          (Render, root dir: api)
+  app/graph/  rules.py  nodes.py  safety.py  schemas.py  prompts.py  build.py
+  app/        sessions.py (turn runner)  capture.py  limits.py  main.py
+  tests/      Splendor flow, audit regressions, follow-up fixes, HTTP contract, rules/safety/parser
+  scripts/    chat.py (terminal)  embed_fixes.py  check_recall.py  smoke_deployed.py
+web/        React PWA                           (Vercel, root dir: web)
+supabase/   migrations/001_init.sql  002_audit_hardening.sql  seed.sql  tests/
+render.yaml Render blueprint for the API
+```
+
+## Run locally
+
+```bash
+# API: works offline (no keys needed) with LLM_PROVIDER=fake and in-memory seed data
+cd api
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # add GROQ_API_KEY and GEMINI_API_KEY for the real model
+uvicorn app.main:app --reload   # http://localhost:8000/ready
+python -m pytest                # 149 tests, all offline (+3 real-Postgres tests when RV_PG_DSN is set)
+python -m scripts.chat          # talk to the agents in the terminal
+python -m scripts.check_recall  # what recall returns, with similarity and term hits (needs Supabase)
+
+# Web
+cd web
+npm install
+cp .env.example .env.local      # VITE_API_URL=http://localhost:8000
+npm run dev                     # http://localhost:5173 (use Chrome for the mic)
+```
+
+## Deploy
+
+1. **Supabase**: pick the Singapore region ("Need a specific region?"), the same as Render, since only the API talks to the database. Leave "Automatically expose new tables" off: migration 002 grants the tables and functions to `service_role` only, which is the role the secret key uses. In the SQL editor, run in order: `supabase/migrations/001_init.sql`, `supabase/seed.sql`, `supabase/migrations/002_audit_hardening.sql`. Migration 002 is safe to run again, so if you applied an older version, run the new file once more. Then, from `api/` with the keys in `.env`, run `python -m scripts.embed_fixes`. To check the SQL, run `psql "$DATABASE_URL" -f supabase/tests/match_fixes_test.sql`.
+2. **Render**: New → Blueprint → pick this repo. Fill in `GROQ_API_KEY`, `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `TAVILY_API_KEY` (optional, enables web research) and `CORS_ORIGINS=https://<your-vercel-domain>`. `JOB_TOKEN_SECRET` is generated for you.
+3. **Vercel**: import the repo with root directory `web`, framework Vite, env `VITE_API_URL=https://<render-service>.onrender.com`.
+4. **Keep the API warm.** Point a free pinger (e.g. cron-job.org) at `/health` every 10 minutes. Before recording or judging, open `/ready`: it returns 200 only when the database and the model key are working.
+5. **Smoke-test the live deploy:** `cd api && python -m scripts.smoke_deployed https://<render-service>.onrender.com`. It runs the whole hero job against the real model: diagnosis, a repair that fails, a successful one, billing, a dropped connection retried with the same `request_id`, a stale turn, and prints P50 / P95 time to the first sentence.
+
+The Supabase secret key lives only on Render. The browser only ever talks to the API.
+
+## Demo script (Splendor)
+
+1. "Bhai Splendor start nahi ho rahi, kick se bhi nahi": asks about fuel (1 LLM call)
+2. "haan": spark plug question (instant)
+3. "haan": "23 mechanics confirmed this fix", safety warnings, step 1 (instant)
+4. "ho gaya" × 5: steps, then "problem poori theek hui?"
+5. "haan, chal gayi": outcome recorded. "Spark plug naya lagaya?" "purana hi saaf kiya": spoken bill
+6. "98765 43210": number read back, "haan": WhatsApp opens with the bill written out
+
+Optional, to show web research: start a new job with a fault the knowledge base doesn't have, e.g. *"Splendor ka speedometer ki sui hil rahi hai aur odometer ruk gaya"*. It asks before searching; say "haan".
+
+## Honest limits
+
+- **Demo data.** `seed.sql` has 29 fixes written for the demo (9 Splendor, 16 any two-wheeler or scooter, 4 AC). Their `confirmations` counts are simulated, and the rows are marked `status = demo`. Have a working mechanic check specs and prices before recording.
+- **WhatsApp.** The app opens a `wa.me` link with the bill typed out. The mechanic taps send; nothing is sent automatically.
+- **Wispr Flow.** The app uses the browser's speech recognition. Flow is supported as a keyboard for the typed input, but there's no native Wispr Flow API integration.
+- **Scope.** The app supports two-wheelers and inverter split ACs only. There are no other trades, no manual ingestion, and no workshop-specific memory yet. It doesn't track carburettor vs fuel-injection variants or model years.
+- **Verification.** Fixes learned from jobs wait for expert review; the review screen itself is not built yet. Seed procedures are not expert-reviewed.
+- **Bangla.** The agent replies in Bengali, but stored repair steps are Hinglish and are read with the Hindi voice.
+- **Web research.** Search results are summarised by the model and can be wrong; they are always labelled as coming from the internet and saved as unverified. There is no per-mechanic search quota yet beyond the API rate limits.
+- **Scale.** The app runs as one API instance with in-memory rate limits. Graph checkpoints live in memory, and job state is restored from Supabase. It hasn't been load-tested. `smoke_deployed.py` measures P50/P95 from one client; real-device numbers on 4G are still to be collected.
+
+## Technical audit
+
+An external review on 28 Nov 2026 found real problems: false repair confirmations, unsafe output that could still advance the job, unvalidated model output, unverified learned knowledge, number-parsing bugs in billing, duplicate turns, no authentication, and a 4-second wait on speculative answers. All of its "before submission" (P0) items are fixed, each with a regression test in `api/tests/test_audit_regressions.py`. A follow-up review (unsafe stored steps, request replay, ambiguous confirmations, learned-fix status, client races, phone redaction, write-before-`turn_end`) is covered in `api/tests/test_followup_fixes.py`. The items not done yet are listed under Honest limits.

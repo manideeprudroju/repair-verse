@@ -1,0 +1,33 @@
+# Render Blueprint: New > Blueprint > pick this repo. Fill the secret env vars when prompted.
+services:
+  - type: web
+    name: repairverse-api
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: api
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health   # liveness; /ready also checks the database and model key
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: LLM_PROVIDER
+        value: groq                      # switch to deepinfra (+ DEEPINFRA_API_KEY) if Groq limits run out
+      - key: LLM_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY              # optional: enables the ask-first web research step
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY        # sb_secret_... (or set SUPABASE_SERVICE_ROLE_KEY to a legacy key)
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      # Signs job tokens; must stay the same across deploys so open jobs survive a restart.
+      - key: JOB_TOKEN_SECRET
+        generateValue: true

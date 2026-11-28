@@ -1,0 +1,10 @@
+# Pinned to the versions the test suite passed with (28 Nov 2026).
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+langgraph==1.2.24
+langgraph-checkpoint==4.3.2
+langchain-core==1.8.5
+openai==3.60.0
+google-genai==3.6.1
+httpx==0.29.0
+pydantic==2.14.4

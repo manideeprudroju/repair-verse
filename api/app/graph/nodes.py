@@ -1,0 +1,586 @@
+"""Graph nodes. Only `reason` calls the LLM; every other node is plain code.
+
+Rules that came out of the technical audit:
+- Everything spoken goes through `emit()` / the safety gate first. A blocked sentence means the
+  LLM decision that came with it is thrown away: the job does not advance (C2).
+- LLM output is validated against typed schemas; invalid or cut-off output never changes the
+  job's phase, fix or step (C6).
+- "Is it fixed?" needs an explicit yes; the outcome is recorded before (and independent of)
+  the bill (C1, billing).
+- A model-specific fix is only used once the vehicle model is confirmed (D5).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+import urllib.parse
+
+from langgraph.config import get_stream_writer
+
+from app.config import settings
+from app.graph import rules
+from app.graph.prompts import line, reason_messages, spoken_phone
+from app.graph.safety import SafetyGate
+from app.graph.schemas import parse_decision
+from app.graph.streamparse import SayJsonStream
+from app.services import search as web_search
+from app.services.db import get_db
+from app.services.embed import embed
+from app.services.llm import get_llm, parse_json_loose
+
+log = logging.getLogger(__name__)
+
+_CONCAT = ("streamed", "events", "blocked", "facts")
+
+
+# ---------------------------------------------------------------------------
+# Speaking
+# ---------------------------------------------------------------------------
+def emit(state: dict, sentences: list[str], tags: list[str] | None = None) -> dict:
+    """Gate and stream sentences to the client now. Returns the state update for the node."""
+    writer = get_stream_writer()
+    gate = SafetyGate(state.get("lang") or "hinglish", state.get("trade") or "bike", state.get("warned"))
+    out = gate.warnings_for(tags or [])
+    for s in sentences:
+        out += gate.filter(s)
+    for s in out:
+        writer({"type": "say", "text": s})
+    if gate.blocked:
+        log.warning("safety gate blocked: %s", gate.blocked)
+    return {"streamed": out, "warned": gate.warned, "blocked": list(gate.blocked)}
+
+
+def _merge(*updates: dict) -> dict:
+    merged: dict = {}
+    for u in updates:
+        for k, v in u.items():
+            if k in _CONCAT and k in merged:
+                merged[k] = merged[k] + v
+            else:
+                merged[k] = v
+    return merged
+
+
+def _lang(state: dict) -> str:
+    return state.get("lang") or "hinglish"
+
+
+def _fact(q: str, a: str) -> str:
+    return f"Q: {q.strip()[:160]} -> A: {a.strip()[:120]}"
+
+
+# ---------------------------------------------------------------------------
+# Orchestrator (rules only)
+# ---------------------------------------------------------------------------
+async def classify(state: dict) -> dict:
+    utt = state.get("utterance", "")
+    update: dict = {"intent": rules.classify(utt)}
+    if not state.get("model_key"):
+        key, name = rules.detect_model(utt)
+        if key:
+            update.update(model_key=key, model_name=name)
+    if (state.get("phase") or "intake") == "intake":
+        update["complaint"] = f"{state.get('complaint') or ''} {utt}".strip()
+    return update
+
+
+def _should_recall(state: dict) -> bool:
+    """Search again when the mechanic adds material new evidence (audit D1)."""
+    utt = state.get("utterance", "")
+    if not state.get("candidates"):
+        return rules.content_words(f"{state.get('complaint', '')} {utt}") >= 2
+    return len(rules.new_terms(utt, state.get("recall_q") or state.get("complaint", ""))) >= 2
+
+
+def route(state: dict) -> str:
+    phase, intent = state.get("phase") or "intake", state.get("intent")
+    if phase == "done":
+        return "closed"
+    if intent == rules.REPEAT and state.get("last_say"):
+        return "repeat"
+    if phase == "intake":
+        return "recall"
+    if state.get("research_offer"):  # we asked "internet pe research karun?"
+        if intent == rules.YES:
+            return "research"
+        if intent == rules.NO:
+            return "decline_research"
+        if intent in (rules.ACK, rules.DONE):
+            return "clarify"
+        return "reason"
+    if (phase in ("diagnose", "guide", "confirm") and rules.wants_research(state.get("utterance", ""))
+            and web_search.enabled() and not state.get("research_done")):
+        return "research"  # the mechanic asked for it: that is consent
+    if phase == "diagnose":
+        if state.get("pending_fix") and state.get("model_key"):
+            return "resume_fix"
+        pending = state.get("pending") or {}
+        if (intent in (rules.YES, rules.NO) and pending.get(intent.lower())
+                and pending.get("question") == state.get("question")):
+            return "take_branch"
+        if intent in (rules.ACK, rules.DONE) and state.get("expects") == "yes_no":
+            return "clarify"
+        if intent == rules.OTHER and _should_recall(state):
+            return "recall"
+        return "reason"
+    if phase == "guide":
+        if intent == rules.DONE:
+            return "guide_step"
+        if intent in (rules.YES, rules.ACK):
+            return "nudge"  # "haan" / "ok" after an instruction is not "done"
+        return "reason"
+    if phase == "confirm":
+        verdict = rules.outcome(state.get("utterance", ""))
+        return {rules.FIXED: "repair_fixed", rules.NOT_FIXED: "not_fixed",
+                rules.ASK_AGAIN: "clarify_fixed"}.get(verdict, "reason")
+    if phase == "jobcard":
+        return "jobcard"
+    return "reason"
+
+
+# ---------------------------------------------------------------------------
+# Recall agent: hybrid search over vetted fixes
+# ---------------------------------------------------------------------------
+async def recall(state: dict) -> dict:
+    t0 = time.perf_counter()
+    utt = state.get("utterance", "")
+    if (state.get("phase") or "intake") == "intake" or not state.get("recall_q"):
+        text = state.get("complaint") or utt
+    else:
+        text = f"{state['recall_q']} {utt}"
+    query = rules.recall_query(text)
+    emb = await embed(text)
+    try:
+        rows = await get_db().match_fixes(query, emb, state.get("trade") or "bike", state.get("model_key"),
+                                          state.get("excluded_ids") or [], 5)
+    except Exception as e:
+        log.warning("recall failed: %s", e)
+        rows = []
+    candidates = []
+    for i, r in enumerate(rows, 1):
+        c = {k: r.get(k) for k in ("id", "model", "model_key", "symptom", "cause", "checks", "steps", "parts",
+                                   "labour_inr", "safety_tags", "confirmations", "status")}
+        c["sid"] = f"F{i}"
+        candidates.append(c)
+    timings = dict(state.get("timings") or {}, recall_ms=int((time.perf_counter() - t0) * 1000))
+    return {"candidates": candidates, "phase": "diagnose", "recall_q": text[-600:], "timings": timings,
+            "pending": None}
+
+
+# ---------------------------------------------------------------------------
+# Diagnosis / guide agent: the single LLM call of a turn
+# ---------------------------------------------------------------------------
+def route_after_recall(state: dict) -> str:
+    """No vetted match for a detailed complaint: offer a quick internet search (HITL)."""
+    if (not state.get("candidates") and web_search.enabled() and not state.get("research_done")
+            and rules.content_words(state.get("recall_q") or "") >= 3):
+        return "offer_research"
+    return "reason"
+
+
+async def offer_research(state: dict) -> dict:
+    q = line("research_offer", _lang(state))
+    return _merge(emit(state, [q]), {"research_offer": True, "phase": "diagnose", "expects": "yes_no",
+                                     "question": q, "pending": None, "route": "research_offer", "llm_calls": 0})
+
+
+async def decline_research(state: dict) -> dict:
+    """Mechanic said no: continue diagnosing without the internet."""
+    return _merge(emit(state, [line("research_declined", _lang(state))]),
+                  {"research_offer": False, "research_done": True,
+                   "facts": ["Mechanic declined an internet search"]})
+
+
+def _research_query(state: dict) -> str:
+    vehicle = state.get("model_name") or ("motorcycle" if (state.get("trade") or "bike") == "bike" else "inverter split AC")
+    parts = [vehicle, state.get("diagnosis") or "", rules.recall_query(state.get("complaint") or ""), "problem cause fix India"]
+    return " ".join(p for p in parts if p)[:300]
+
+
+async def research(state: dict) -> dict:
+    """HITL web research: only after the mechanic said yes (or asked). Tavily results are passed to
+    the diagnosis agent as unverified hints; sources go to the app."""
+    t0 = time.perf_counter()
+    lang = _lang(state)
+    spoken = emit(state, [line("research_start", lang)])  # no dead air while searching
+    query = _research_query(state)
+    results = await web_search.run(query)
+    timings = dict(state.get("timings") or {}, research_ms=int((time.perf_counter() - t0) * 1000))
+    base = {"research_offer": False, "research_done": True, "timings": timings, "route": "research",
+            "pending": None}
+    if not results:
+        st = dict(state, warned=spoken["warned"])
+        return _merge(spoken, emit(st, [line("research_none", lang)]), base,
+                      {"facts": ["Internet search found nothing reliable"], "web": []})
+    event = {"type": "research", "query": query, "sources": [{"title": r["title"], "url": r["url"]} for r in results]}
+    get_stream_writer()(event)
+    return _merge(spoken, base, {"web": results, "events": [event],
+                                 "facts": [f"Internet search done ({len(results)} results, unverified)"]})
+
+
+def find_candidate(state: dict, sid: str | None) -> dict | None:
+    if not sid:
+        return None
+    return next((c for c in state.get("candidates") or [] if c["sid"] == str(sid).strip().upper()), None)
+
+
+def vet_branches(state: dict, yes, no, question: str) -> dict | None:
+    """Pre-computed answers are stored only if both are safe and point at real candidates."""
+    out = {}
+    for key, b in (("yes", yes), ("no", no)):
+        if b is None or SafetyGate.check(b.say):
+            return None
+        d = b.model_dump()
+        if d["phase"] == "guide" and not find_candidate(state, d["fix"]):
+            d.update(phase="diagnose", fix=None, expects="open")
+        if d["phase"] == "guide":
+            d["expects"] = "done"
+        out[key] = d
+    out["question"] = question
+    return out
+
+
+def unsafe_fix(state: dict, fix: dict, spoken: dict) -> dict:
+    """A stored step failed the safety gate: never advance. Drop the fix and send the mechanic
+    to a trained technician (safe recovery)."""
+    st = dict(state, warned=spoken["warned"])
+    excluded = list(state.get("excluded_ids") or []) + ([fix["id"]] if fix.get("id") else [])
+    log.error("safety gate blocked a stored step of fix %s: %s", fix.get("id") or fix.get("sid"), spoken["blocked"])
+    return _merge(spoken, emit(st, [line("escalate", _lang(state))]),
+                  {"phase": "diagnose", "fix": None, "step_idx": 0, "expects": "open", "pending": None,
+                   "pending_fix": None, "excluded_ids": excluded, "question": "", "route": "unsafe_step"})
+
+
+def enter_guide(state: dict, fix: dict) -> dict:
+    """Switch to step-by-step guidance. Steps come from the fix record, not the LLM."""
+    steps = fix.get("steps") or []
+    sentences = ([] if state.get("hinted") else [line("step_hint", _lang(state))]) + steps[:1]
+    spoken = emit(state, sentences, tags=fix.get("safety_tags") or [])
+    if spoken["blocked"]:
+        return unsafe_fix(state, fix, spoken)
+    return _merge(spoken, {"phase": "guide", "fix": fix, "step_idx": 0, "expects": "done", "pending": None,
+                           "pending_fix": None, "hinted": True, "question": ""})
+
+
+def use_fix(state: dict, fix: dict) -> dict:
+    """Enter the guide for `fix`, unless it is model-specific and the model is not confirmed (D5)."""
+    fmk = fix.get("model_key")
+    if fmk and fmk != state.get("model_key"):
+        if not state.get("model_key"):
+            return _merge(emit(state, [line("ask_model", _lang(state), model=fix.get("model") or fmk)]),
+                          {"phase": "diagnose", "expects": "open", "pending": None, "pending_fix": fix["sid"],
+                           "question": ""})
+        excluded = list(state.get("excluded_ids") or []) + ([fix["id"]] if fix.get("id") else [])
+        return _merge(emit(state, [line("blocked_followup", _lang(state))]),
+                      {"phase": "diagnose", "expects": "open", "pending": None, "excluded_ids": excluded})
+    return enter_guide(state, fix)
+
+
+async def resume_fix(state: dict) -> dict:
+    fix = find_candidate(state, state.get("pending_fix"))
+    if fix and fix.get("model_key") in (None, state.get("model_key")):
+        return _merge(enter_guide(state, fix), {"route": "resume_fix", "llm_calls": 0})
+    excluded = list(state.get("excluded_ids") or []) + ([fix["id"]] if fix and fix.get("id") else [])
+    return {"pending_fix": None, "excluded_ids": excluded, "candidates": [], "route": "resume_fix"}
+
+
+def route_after_resume(state: dict) -> str:
+    return "finalize" if state.get("phase") == "guide" else "recall"
+
+
+async def reason(state: dict) -> dict:
+    """The one LLM call of a turn. The model's SAY is collected while it streams, but nothing it wrote
+    is spoken until its JSON decision has parsed, validated and every sentence has passed the safety
+    gate (audit follow-up: no actionable model instruction before validation)."""
+    lang = _lang(state)
+    parser, said = SayJsonStream(), []
+    t0, first_token_ms = time.perf_counter(), None
+
+    def keep_state(route: str, lines_: list[str], blocked: list[str] | None = None) -> dict:
+        """Speak only fixed recovery lines and leave phase / fix / step exactly as they were."""
+        spoken = emit(state, lines_)
+        return _merge(spoken, {"route": route, "llm_calls": 1, "pending": None,
+                               "blocked": list(blocked or []) + spoken["blocked"],
+                               "expects": "open" if state.get("phase") != "guide" else "done",
+                               "timings": dict(state.get("timings") or {}, llm_first_token_ms=first_token_ms)})
+
+    raw: dict | None = None
+    try:
+        async with asyncio.timeout(settings.llm_timeout_s):
+            async for chunk in get_llm().stream(reason_messages(state)):
+                if first_token_ms is None:
+                    first_token_ms = int((time.perf_counter() - t0) * 1000)
+                said += parser.feed(chunk)
+        tail, json_text = parser.finish()
+        said += tail
+        try:
+            raw = parse_json_loose(json_text)
+        except Exception as e:
+            log.warning("reason JSON unparseable (%s): %r", e, rules.redact_phones(json_text[:200]))
+    except Exception as e:
+        log.warning("reason LLM failed: %s", e)
+        return keep_state("llm_error", [line("llm_down", lang)])
+
+    decision = parse_decision(raw)
+    if decision is None or not said:  # invalid / truncated output: keep progress, ask again (C6)
+        return keep_state("llm_invalid", [line("llm_down", lang)])
+    unsafe = [r for r in (SafetyGate.check(x) for x in said) if r]
+    if unsafe:  # unsafe guidance: speak a safe line, never act on the decision (C2)
+        gate = SafetyGate(lang, state.get("trade") or "bike", state.get("warned"))
+        replacement = gate.filter(next(x for x in said if SafetyGate.check(x)))  # the fixed safe sentence
+        return keep_state("llm_blocked", replacement + [line("blocked_followup", lang)], blocked=unsafe)
+
+    # Validated and safe: speak it now.
+    spoken = emit(state, said)
+    base = _merge(spoken, {"route": "llm", "llm_calls": 1, "diagnosis": decision.diagnosis or state.get("diagnosis", ""),
+                           "timings": dict(state.get("timings") or {}, llm_first_token_ms=first_token_ms)})
+    if state.get("intent") == rules.OTHER and state.get("utterance"):
+        base["facts"] = [f"Mechanic said: {state['utterance'][:200]}"]
+    if decision.vehicle_model and not state.get("model_name"):
+        base["model_name"] = decision.vehicle_model
+    st = dict(state, warned=spoken["warned"])
+
+    if decision.phase == "guide":
+        fix = find_candidate(state, decision.fix)
+        if fix is None and decision.custom_steps:
+            unsafe_steps = [x for x in decision.custom_steps if SafetyGate.check(x)]
+            if state.get("trade") == "ac" or unsafe_steps:  # no unverified procedures for mains/refrigerant work
+                return _merge(base, emit(st, [line("escalate", lang)]),
+                              {"phase": "diagnose", "expects": "open", "pending": None, "route": "llm_escalate"})
+            fix = {"id": None, "sid": "custom", "status": "unverified", "cause": decision.diagnosis or "custom fix",
+                   "steps": decision.custom_steps, "parts": [], "labour_inr": None, "safety_tags": [],
+                   "confirmations": 0, "model_key": None,
+                   "sources": [w["url"] for w in state.get("web") or []]}
+        current = state.get("fix") or {}
+        if state.get("phase") == "guide" and (fix is None or current.get("sid") == fix.get("sid")):
+            return dict(base, phase="guide", expects="done", pending=None)  # side question answered
+        if fix:
+            return _merge(base, use_fix(st, fix))
+
+    # Still diagnosing (or the LLM decided the current guide is the wrong fix).
+    expects = decision.expects
+    question = " ".join(spoken["streamed"])
+    pending = vet_branches(state, decision.yes, decision.no, question) if expects == "yes_no" else None
+    update = dict(base, phase="diagnose", expects=expects, pending=pending,
+                  question=question if expects == "yes_no" else "", research_offer=False)
+    if state.get("phase") == "guide":
+        update.update(fix=None, step_idx=0)
+    return update
+
+
+# ---------------------------------------------------------------------------
+# Fast paths (no LLM)
+# ---------------------------------------------------------------------------
+async def take_branch(state: dict) -> dict:
+    key = state["intent"].lower()
+    branch = state["pending"][key]
+    fact = _fact(state.get("question", ""), state.get("utterance", key))
+    base = {"route": f"fast_{key}", "llm_calls": 0, "pending": None, "facts": [fact]}
+    spoken = emit(state, [branch["say"]])
+    if spoken["blocked"]:
+        return _merge(base, spoken, {"expects": "open", "question": ""})
+    if branch["phase"] == "guide":
+        fix = find_candidate(state, branch["fix"])
+        st = dict(state, warned=spoken["warned"])
+        return _merge(base, spoken, use_fix(st, fix))
+    expects = branch["expects"] if branch["expects"] in ("yes_no", "open") else "open"
+    return _merge(base, spoken, {"phase": "diagnose", "expects": expects,
+                                 "question": branch["say"] if expects == "yes_no" else "",
+                                 "needs_precompute": expects == "yes_no"})
+
+
+async def clarify(state: dict) -> dict:
+    q = state.get("question") or state.get("last_say", "")
+    return _merge(emit(state, [line("yes_or_no", _lang(state), q=q)]), {"route": "clarify", "llm_calls": 0})
+
+
+async def clarify_fixed(state: dict) -> dict:
+    fact = f"Asked if fixed, mechanic said: {state.get('utterance', '')[:200]}"
+    return _merge(emit(state, [line("confirm_again", _lang(state))]),
+                  {"route": "clarify", "llm_calls": 0, "facts": [fact]})
+
+
+async def nudge(state: dict) -> dict:
+    return _merge(emit(state, [line("say_done", _lang(state))]), {"route": "nudge", "llm_calls": 0})
+
+
+async def guide_step(state: dict) -> dict:
+    fix = state.get("fix") or {}
+    steps = fix.get("steps") or []
+    idx = state.get("step_idx", 0) + 1
+    base = {"route": "guide_step", "llm_calls": 0}
+    if idx < len(steps):
+        spoken = emit(state, [steps[idx]])
+        if spoken["blocked"]:
+            return _merge(base, unsafe_fix(state, fix, spoken))
+        return _merge(spoken, base, {"step_idx": idx})
+    q = line("confirm_q", _lang(state))
+    return _merge(emit(state, [q]), base, {"step_idx": idx, "phase": "confirm", "expects": "yes_no", "question": q})
+
+
+async def not_fixed(state: dict) -> dict:
+    fix = state.get("fix") or {}
+    excluded = list(state.get("excluded_ids") or []) + ([fix["id"]] if fix.get("id") else [])
+    ruled = list(state.get("ruled_out") or []) + ([fix["cause"]] if fix.get("cause") else [])
+    record = {"fix_id": fix["id"], "success": False} if fix.get("id") else None
+    return _merge(emit(state, [line("not_fixed", _lang(state))]),
+                  {"excluded_ids": excluded, "ruled_out": ruled, "fix": None, "phase": "diagnose",
+                   "facts": [f"Tried, did not fix it: {fix.get('cause', '-')}"], "record": record,
+                   "pending": None, "question": ""})
+
+
+async def repeat(state: dict) -> dict:
+    return _merge(emit(state, [state.get("last_say", "")]), {"route": "repeat", "llm_calls": 0})
+
+
+async def closed(state: dict) -> dict:
+    return _merge(emit(state, [line("closed", _lang(state))]), {"route": "closed", "llm_calls": 0})
+
+
+# ---------------------------------------------------------------------------
+# Repair verified -> outcome recorded -> JobCard agent (no LLM)
+# ---------------------------------------------------------------------------
+def _part_name(p: dict) -> str:
+    return re.sub(r"\s*\(.*?\)", "", p.get("name", "")).strip()
+
+
+def _total(bill: dict) -> int:
+    return sum(int(p["price"] or 0) for p in bill["parts"]) + int(bill["labour"] or 0)
+
+
+def _bill_items_text(bill: dict, lang: str) -> str:
+    rupees, labour = line("rupees", lang), line("labour", lang)
+    items = [f"{p['name']} {p['price']} {rupees}" for p in bill["parts"]]
+    items.append(f"{labour} {bill['labour']} {rupees}")
+    return ", ".join(items)
+
+
+def _bill_say(bill: dict, lang: str) -> str:
+    bill["total"] = _total(bill)
+    return line("bill", lang, items=_bill_items_text(bill, lang), total=bill["total"])
+
+
+async def repair_fixed(state: dict) -> dict:
+    """The mechanic explicitly confirmed the fault is gone. Record it, then start the bill."""
+    lang = _lang(state)
+    fix = state.get("fix") or {}
+    record = {"fix_id": fix.get("id"), "success": True, "custom": not fix.get("id")}
+    todo = [{"name": _part_name(p), "price": int(p.get("price") or 0)} for p in fix.get("parts") or [] if p.get("name")]
+    labour = fix.get("labour_inr")
+    bill = {"parts": [], "labour": settings.default_labour_inr if labour is None else int(labour)}
+    if todo:
+        say = [line("fixed_intro", lang), line("part_q", lang, part=todo[0]["name"])]
+        card = {"stage": "parts", "todo": todo, "bill": bill, "phone": None}
+        expects = "part"
+    else:
+        say = [line("fixed_intro", lang), _bill_say(bill, lang)]
+        card = {"stage": "phone", "todo": [], "bill": bill, "phone": None}
+        expects = "phone"
+    return _merge(emit(state, say), {"phase": "jobcard", "expects": expects, "jobcard": card, "record": record,
+                                     "facts": ["Outcome: mechanic confirmed the fault is fixed"],
+                                     "route": "repair_fixed", "llm_calls": 0, "question": ""})
+
+
+def _wa_link(state: dict, bill: dict, phone: str | None) -> str:
+    fix = state.get("fix") or {}
+    lines = [f"*{settings.garage_name}* - Repair bill"]
+    if state.get("model_name"):
+        lines.append(f"Vehicle: {state['model_name']}")
+    if fix.get("cause"):
+        lines.append(f"Work: {fix['cause']}")
+    lines += [f"- {p['name']}: Rs {p['price']}" for p in bill["parts"]]
+    lines += [f"- Labour: Rs {bill['labour']}", f"*Total: Rs {bill['total']}*", "Thank you! (via RepairVerse)"]
+    text = urllib.parse.quote("\n".join(lines))
+    return f"https://wa.me/91{phone}?text={text}" if phone else f"https://wa.me/?text={text}"
+
+
+def _mask(phone: str | None) -> str | None:
+    return f"******{phone[-4:]}" if phone else None
+
+
+async def jobcard(state: dict) -> dict:
+    lang = _lang(state)
+    utt = state.get("utterance", "")
+    card = {**(state.get("jobcard") or {"stage": "phone", "todo": [], "phone": None})}
+    bill = dict(card.get("bill") or {"parts": [], "labour": settings.default_labour_inr})
+    bill["parts"] = list(bill.get("parts") or [])
+    card["todo"] = list(card.get("todo") or [])
+    base = {"route": "jobcard", "llm_calls": 0}
+
+    def done(say: list[str], expects: str, extra: dict | None = None) -> dict:
+        card["bill"] = dict(bill, total=_total(bill))
+        return _merge(emit(state, say), base, {"jobcard": card, "expects": expects}, extra or {})
+
+    stage = card.get("stage")
+    if stage == "parts":  # bill only parts actually fitted
+        used = rules.part_used(utt)
+        part = card["todo"][0]
+        if used is None:
+            return done([line("part_again", lang, part=part["name"])], "part")
+        card["todo"].pop(0)
+        if used:
+            bill["parts"].append(part)
+        if card["todo"]:
+            return done([line("part_q", lang, part=card["todo"][0]["name"])], "part")
+        card["stage"] = "phone"
+        return done([_bill_say(bill, lang)], "phone")
+
+    if stage == "approve":
+        intent = rules.classify(utt)
+        if intent == rules.YES:
+            return _finalize_bill(state, card, bill, base)
+        if intent == rules.NO:
+            card.update(stage="phone", phone=None)
+            return done([line("approve_no", lang)], "phone")
+        # Corrections are allowed at approval time too ("labour 150", a different number).
+        if not (rules.mentions_amount(utt) or rules.parse_phone(utt)):
+            return done([line("approve_again", lang)], "approve")
+        card["stage"] = "phone"
+
+    # stage == "phone": labour edits, the customer's number, or skip.
+    # Field-specific parsing: an utterance with a labour or currency word is money only (its digits
+    # are never read as a phone number); anything else is read as the customer's number.
+    if rules.mentions_amount(utt):
+        amount = rules.parse_labour(utt)
+        if not isinstance(amount, int):
+            return done([line("amount_bad", lang)], "phone")
+        bill["labour"] = amount
+        card["stage"] = "phone"
+        return done([line("bill_updated", lang, total=_total(bill))], "phone")
+    phone = rules.parse_phone(utt)
+    total = _total(bill)
+    if phone:
+        card.update(stage="approve", phone=phone)
+        return done([line("approve_phone", lang, phone=spoken_phone(phone), total=total)], "approve")
+    if rules.says_skip(utt) or rules.classify(utt) == rules.NO:
+        card.update(stage="approve", phone=None)
+        return done([line("approve_nophone", lang, total=total)], "approve")
+    return done([line("phone_again", lang)], "phone")
+
+
+def _finalize_bill(state: dict, card: dict, bill: dict, base: dict) -> dict:
+    lang = _lang(state)
+    phone = card.get("phone")
+    bill = dict(bill, total=_total(bill))
+    fix = state.get("fix") or {}
+    event = {"type": "bill", "bill": bill, "phone": phone, "wa_link": _wa_link(state, bill, phone),
+             "learned": {"cause": fix.get("cause"), "new": not fix.get("id"), "status": fix.get("status"),
+                         "confirmations": int(fix.get("confirmations") or 0) + (1 if fix.get("id") else 0)}}
+    get_stream_writer()(event)
+    stored = dict(bill, phone=_mask(phone))  # the full number goes to the client only (privacy)
+    return _merge(emit(state, [line("bill_ready", lang)]), base,
+                  {"bill": stored, "jobcard": dict(card, stage="done", phone=_mask(phone), bill=stored),
+                   "phase": "done", "expects": "open", "events": [event]})
+
+
+# ---------------------------------------------------------------------------
+# Finalize: record what was said this turn
+# ---------------------------------------------------------------------------
+async def finalize(state: dict) -> dict:
+    said = " ".join(state.get("streamed") or [])
+    if not said:
+        return {}
+    return {"history": [{"role": "assistant", "text": said}], "last_say": said}
