@@ -42,17 +42,69 @@ def _literal(v):
 _OPS = {"eq": "=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
 
 
+def _split(s: str) -> list[str]:
+    """Split on commas that are not inside parentheses."""
+    parts, depth, cur = [], 0, ""
+    for ch in s:
+        depth += (ch == "(") - (ch == ")")
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [*parts, cur] if cur else parts
+
+
+def _filter(col: str, expr: str):
+    """One PostgREST filter: eq / lt / lte / gt / gte / in / is / ilike."""
+    from psycopg import sql
+
+    op, _, value = expr.partition(".")
+    ident = sql.Identifier(col)
+    if op == "in":
+        return sql.SQL("{} = any({})").format(ident, sql.Literal(_split(value[1:-1])))
+    if op == "is":
+        return sql.SQL("{} is null").format(ident) if value == "null" else sql.SQL("{} is {}").format(ident, sql.SQL(value))
+    if op == "ilike":
+        return sql.SQL("{} ilike {}").format(ident, sql.Literal(value.replace("*", "%")))
+    return sql.SQL("{} {} {}").format(ident, sql.SQL(_OPS[op]), sql.Literal(value))
+
+
+def _logic(kind: str, inner: str):
+    """or(...) / and(...) groups, nested as PostgREST allows."""
+    from psycopg import sql
+
+    conds = []
+    for part in _split(inner):
+        if part.startswith(("or(", "and(")):
+            k = part[: part.index("(")]
+            conds.append(_logic(k, part[len(k) + 1 : -1]))
+        else:
+            col, _, rest = part.partition(".")
+            conds.append(_filter(col, rest))
+    return sql.SQL("(") + sql.SQL(f" {kind} ").join(conds) + sql.SQL(")")
+
+
 def _where(params: dict):
-    """PostgREST horizontal filters (`col=op.value`) as a SQL WHERE clause."""
+    """PostgREST horizontal filters (`col=op.value`, `or=(...)`, `and=(...)`) as a SQL WHERE clause."""
     from psycopg import sql
 
     conds = []
     for col, expr in params.items():
         if col in ("select", "limit", "order"):
             continue
-        op, _, value = expr.partition(".")
-        conds.append(sql.SQL("{} {} {}").format(sql.Identifier(col), sql.SQL(_OPS[op]), sql.Literal(value)))
+        conds.append(_logic(col, expr[1:-1]) if col in ("or", "and") else _filter(col, expr))
     return sql.SQL(" where ") + sql.SQL(" and ").join(conds) if conds else sql.SQL("")
+
+
+def _order(params: dict):
+    from psycopg import sql
+
+    if not params.get("order"):
+        return sql.SQL("")
+    keys = [k.rsplit(".", 1) for k in params["order"].split(",")]
+    return sql.SQL(" order by ") + sql.SQL(", ").join(
+        sql.SQL("{} {}").format(sql.Identifier(c), sql.SQL("desc" if d == "desc" else "asc")) for c, d in keys)
 
 
 def postgrest_transport(conn):
@@ -98,8 +150,8 @@ def postgrest_transport(conn):
                 return httpx.Response(200, json=out) if returning else httpx.Response(204)
             if request.method == "GET":
                 cols = params.get("select", "id").split(",")
-                q = sql.SQL("select json_build_object({pairs}) from {t}{w}").format(
-                    t=table, w=where, pairs=sql.SQL(", ").join(sql.SQL("{}, {}").format(sql.Literal(c), sql.Identifier(c)) for c in cols))
+                q = sql.SQL("select json_build_object({pairs}) from {t}{w}{o}").format(
+                    t=table, w=where, o=_order(params), pairs=sql.SQL(", ").join(sql.SQL("{}, {}").format(sql.Literal(c), sql.Identifier(c)) for c in cols))
                 if params.get("limit"):
                     q += sql.SQL(" limit {}").format(sql.Literal(int(params["limit"])))
                 cur.execute(q)
@@ -200,3 +252,28 @@ async def test_save_job_version_guard(supa):
     healed = str(uuid.uuid4())   # a job whose create never reached the database is inserted on first save
     await db.save_job(healed, {"phase": "diagnose", "trade": "ac", "lang": "english"}, 1, "r1", [])
     assert (await db.load_job(healed))["trade"] == "ac"
+
+
+@pytest.mark.asyncio
+async def test_list_screens_against_real_sql(supa):
+    """The PostgREST filters behind repair memory and the jobs list, run as real SQL."""
+    from conftest import say
+
+    from app.sessions import JobManager
+
+    db, conn = supa
+    fixes = await db.list_fixes(None, None, ["demo", "verified", "unverified"], None, 100)
+    assert len(fixes) == 29 and fixes[0]["confirmations"] == max(f["confirmations"] for f in fixes)
+    splendor = await db.list_fixes("bike", "splendor", ["demo", "verified"], None, 100)
+    assert {f["model_key"] for f in splendor} == {"splendor", None}
+    tyre = await db.list_fixes(None, None, ["demo"], "puncture", 10)
+    assert [f["symptom"][:13] for f in tyre] == ["Tyre ki hawa "]
+    assert await db.list_fixes(None, None, ["unverified"], None, 10) == []
+
+    m = JobManager()
+    job_id, _, _ = await m.create("bike", "hinglish", "00000000-0000-0000-0000-000000000001")
+    await say(m, job_id, "Bhai Splendor start nahi ho rahi, kick se bhi nahi")
+    await m.drain()
+    jobs = await db.list_jobs(["open"], 10)
+    assert job_id in [j["id"] for j in jobs]
+    assert next(j for j in jobs if j["id"] == job_id)["state"]["complaint"]

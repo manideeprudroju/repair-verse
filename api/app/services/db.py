@@ -36,8 +36,16 @@ class DB(Protocol):
     async def log_turns(self, rows: list[dict]) -> None: ...
     async def record_outcome(self, job_id: str, fix_id: str, mechanic_id: str | None, success: bool) -> dict: ...
     async def insert_fix(self, row: dict) -> str | None: ...
+    async def list_fixes(self, trade: str | None, model_key: str | None, statuses: list[str],
+                         q: str | None, limit: int) -> list[dict]: ...
+    async def list_jobs(self, statuses: list[str], limit: int) -> list[dict]: ...
     async def ready(self) -> bool: ...
     async def aclose(self) -> None: ...
+
+
+FIX_LIST_COLUMNS = ("id,trade,model,model_key,symptom,cause,checks,steps,parts,labour_inr,safety_tags,"
+                    "confirmations,failures,status,source,sources,created_at")
+JOB_LIST_COLUMNS = "id,trade,status,vehicle_model,complaint,diagnosis,bill,state,created_at,closed_at"
 
 
 def _auth_headers(key: str) -> dict:
@@ -104,6 +112,25 @@ class SupabaseDB:
         r.raise_for_status()
         rows = r.json()
         return rows[0] if rows else None
+
+    async def list_fixes(self, trade, model_key, statuses, q, limit):
+        params = {"select": FIX_LIST_COLUMNS, "status": f"in.({','.join(statuses)})",
+                  "order": "confirmations.desc,created_at.desc", "limit": str(limit)}
+        if trade:
+            params["trade"] = f"eq.{trade}"
+        if model_key:  # this model's fixes plus the ones for any model
+            params["or"] = f"(model_key.eq.{model_key},model_key.is.null)"
+        if q:
+            params["and"] = f"(or(symptom.ilike.*{q}*,symptom_aliases.ilike.*{q}*,cause.ilike.*{q}*))"
+        r = await self.client.get("/fixes", params=params)
+        r.raise_for_status()
+        return r.json()
+
+    async def list_jobs(self, statuses, limit):
+        r = await self.client.get("/jobs", params={"select": JOB_LIST_COLUMNS, "status": f"in.({','.join(statuses)})",
+                                                   "order": "created_at.desc", "limit": str(limit)})
+        r.raise_for_status()
+        return r.json()
 
     async def log_turns(self, rows):
         if rows:
@@ -178,6 +205,7 @@ class MemoryDB:
 
     async def create_job(self, job_id, trade, lang, mechanic_id, state=None):
         self.jobs[job_id] = {"id": job_id, "trade": trade, "lang": lang, "mechanic_id": mechanic_id, "turn": 0,
+                             "status": "open", "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                              "state": json.loads(json.dumps(state)) if state is not None else None}
 
     async def update_job(self, job_id, values):
@@ -194,6 +222,21 @@ class MemoryDB:
     async def load_job(self, job_id):
         job = self.jobs.get(job_id)
         return json.loads(json.dumps(job)) if job and job.get("state") is not None else None
+
+    async def list_fixes(self, trade, model_key, statuses, q, limit):
+        cols = FIX_LIST_COLUMNS.split(",")
+        rows = [f for f in self.fixes if f.get("status", "demo") in statuses
+                and (not trade or f["trade"] == trade)
+                and (not model_key or f.get("model_key") in (None, model_key))
+                and (not q or any(q in (f.get(k) or "").lower() for k in ("symptom", "symptom_aliases", "cause")))]
+        rows.sort(key=lambda f: (-f.get("confirmations", 0), f.get("created_at") or ""))
+        return [{c: f.get(c) for c in cols} for f in rows[:limit]]
+
+    async def list_jobs(self, statuses, limit):
+        cols = JOB_LIST_COLUMNS.split(",")
+        rows = [j for j in self.jobs.values() if j.get("status", "open") in statuses]
+        rows.sort(key=lambda j: j.get("created_at") or "", reverse=True)
+        return [{c: j.get(c, "open" if c == "status" else None) for c in cols} for j in rows[:limit]]
 
     async def log_turns(self, rows):
         if len({tuple(sorted(r)) for r in rows}) > 1:  # PostgREST rejects this (PGRST102), so must we

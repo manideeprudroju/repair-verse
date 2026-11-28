@@ -20,6 +20,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: DEMO_LISTS                 # list screens have no login: synthetic demo data only
+        value: "true"
       - key: TAVILY_API_KEY              # optional: enables the ask-first web research step
         sync: false
       - key: SUPABASE_URL

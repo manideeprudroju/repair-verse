@@ -256,6 +256,9 @@ class JobManager:
                     "step": final.get("step_idx") if final.get("phase") == "guide" else None,
                     "steps": len(fix.get("steps") or []) or None, "persisted": True,
                 }
+                # Records the screens read (repair memory, jobs list) are written before turn_end too,
+                # so a UI that refetches on turn_end sees them (bounded: a slow write finishes later).
+                turn_end["saved"] = await self._record_writes(job, final)
                 # Durability (audit follow-up): state + version + replay data are written in ONE row
                 # update and awaited BEFORE turn_end. Validated speech has already streamed.
                 turn_end["total_ms"] = int((time.perf_counter() - t0) * 1000)
@@ -312,18 +315,29 @@ class JobManager:
                 await asyncio.sleep(0.3 * (attempt + 1))
         return False
 
+    async def _record_writes(self, job: Job, final: dict) -> dict:
+        """Outcome (+1 confirmation / failure) and the billed job, awaited up to RECORD_WRITE_TIMEOUT_S.
+        Returns {"outcome": bool, "job": bool} for the writes this turn needed; a write still running
+        at the deadline keeps going in the background and reports False here."""
+        tasks: dict[str, asyncio.Task] = {}
+        record = final.get("record") or {}
+        if record.get("fix_id"):
+            tasks["outcome"] = self._spawn(record_outcome(final, record))
+        if final.get("phase") == "done" and not job.closed:
+            job.closed = True
+            tasks["job"] = self._spawn(close_job(final))
+        if not tasks:
+            return {}
+        await asyncio.wait(tasks.values(), timeout=settings.record_write_timeout_s)
+        return {k: t.done() and not t.cancelled() and t.exception() is None and t.result() is True
+                for k, t in tasks.items()}
+
     def _after_turn(self, job: Job, final: dict, text: str, total_ms: int) -> None:
         if final.get("needs_precompute"):
             job.precompute = (final.get("turn"), self._spawn(self._precompute(final)))
         record = final.get("record")
-        if record:
-            if record.get("fix_id"):
-                self._spawn(record_outcome(final, record))
-            elif record.get("success") and record.get("custom"):
-                self._spawn(capture_new_fix(final))
-        if final.get("phase") == "done" and not job.closed:
-            job.closed = True
-            self._spawn(close_job(final))
+        if record and not record.get("fix_id") and record.get("success") and record.get("custom"):
+            self._spawn(capture_new_fix(final))  # an LLM summary: slow, stays in the background
         self._spawn(self._log(job.job_id, final.get("turn"), text, final, total_ms))
 
     async def _precompute(self, state: dict) -> dict | None:

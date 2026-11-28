@@ -15,6 +15,7 @@ import logging
 
 from pydantic import ValidationError
 
+from app.graph import rules
 from app.graph.prompts import capture_messages
 from app.graph.schemas import CapturedFix
 from app.services.db import get_db
@@ -35,16 +36,19 @@ async def _retry(fn, *args, attempts: int = 2):
             await asyncio.sleep(0.5)
 
 
-async def record_outcome(state: dict, record: dict) -> None:
+async def record_outcome(state: dict, record: dict) -> bool:
+    """True once the outcome is in the database (idempotent per job and fix)."""
     fix_id = record.get("fix_id")
     if not fix_id or not state.get("job_id"):
-        return
+        return False
     try:
         res = await _retry(get_db().record_outcome, state["job_id"], fix_id, state.get("mechanic_id"),
                            bool(record.get("success")))
         log.info("outcome job=%s fix=%s success=%s -> %s", state["job_id"], fix_id, record.get("success"), res)
+        return True
     except Exception as e:
         log.warning("record_outcome failed: %s", e)
+        return False
 
 
 async def capture_new_fix(state: dict) -> str | None:
@@ -83,7 +87,8 @@ async def capture_new_fix(state: dict) -> str | None:
         return None
 
 
-async def close_job(state: dict) -> None:
+async def close_job(state: dict) -> bool:
+    """True once the billed job (masked phone only) is in the database."""
     fix = state.get("fix") or {}
     bill = state.get("bill") or {}
     try:
@@ -91,11 +96,13 @@ async def close_job(state: dict) -> None:
             "status": "billed",
             "closed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
             "matched_fix_id": fix.get("id"),
-            "diagnosis": state.get("diagnosis") or fix.get("cause"),
+            "diagnosis": rules.redact_phones(state.get("diagnosis") or fix.get("cause") or "", keep_last=0) or None,
             "vehicle_model": state.get("model_name"),
-            "complaint": state.get("complaint"),
+            "complaint": rules.redact_phones(state.get("complaint") or "", keep_last=0) or None,  # no customer number
             "bill": bill,                       # phone already masked in state
             "customer_phone": bill.get("phone"),  # masked: ******3210
         })
+        return True
     except Exception as e:
         log.warning("close_job failed: %s", e)
+        return False

@@ -345,9 +345,10 @@ def parse_labour(text: str) -> int | str | None:
 _PHONE_LIKE = re.compile(r"\+?\d[\d\s\-,]{8,30}\d")
 
 
-def redact_phones(text: str) -> str:
-    """'call 98765 43210' -> 'call ******3210'. Works on Devanagari/Bengali digits and on the
-    spaced read-back form ('9 8 7 6 5, 4 3 2 1 0'). Short numbers (amounts) are left alone."""
+def redact_phones(text: str, keep_last: int = 4) -> str:
+    """'call 98765 43210' -> 'call ******3210' (keep_last=0: 'call [number removed]'). Works on
+    Devanagari/Bengali digits and on the spaced read-back form ('9 8 7 6 5, 4 3 2 1 0'). Short
+    numbers (amounts) are left alone."""
     if not text:
         return text
     translated = text.translate(_DIGITS)  # same length, so match positions map back 1:1
@@ -356,7 +357,7 @@ def redact_phones(text: str) -> str:
         digits = re.sub(r"\D", "", m.group(0))
         if 10 <= len(digits) <= 13:
             out.append(text[last:m.start()])
-            out.append("******" + digits[-4:])
+            out.append("******" + digits[-keep_last:] if keep_last else "[number removed]")
             last = m.end()
     out.append(text[last:])
     return "".join(out)

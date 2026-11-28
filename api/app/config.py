@@ -64,6 +64,10 @@ class Settings:
     job_token_secret: str = os.getenv("JOB_TOKEN_SECRET", "")
     jobs_per_ip_per_hour: int = int(os.getenv("JOBS_PER_IP_PER_HOUR", "30"))
     turns_per_ip_per_minute: int = int(os.getenv("TURNS_PER_IP_PER_MINUTE", "40"))
+    # The repair-memory and jobs lists have no login: only for synthetic demo data. Set false for
+    # anything holding real customers until those screens sit behind authentication.
+    demo_lists: bool = os.getenv("DEMO_LISTS", "true").lower() in ("1", "true", "yes")
+    record_write_timeout_s: float = float(os.getenv("RECORD_WRITE_TIMEOUT_S", "4"))
     max_turns_per_job: int = int(os.getenv("MAX_TURNS_PER_JOB", "120"))
     max_active_jobs: int = int(os.getenv("MAX_ACTIVE_JOBS", "300"))
     job_idle_ttl_s: int = int(os.getenv("JOB_IDLE_TTL_S", "10800"))  # evict from memory after 3 h idle

@@ -61,3 +61,96 @@ async def test_unknown_job_and_readiness(client):
     assert r.status_code == 404
     ready = await client.get("/ready")
     assert ready.status_code == 200 and ready.json()["db"] is True
+
+
+# --- read-only screens ------------------------------------------------------------------------------
+
+def _hero_turns():
+    return (["Bhai Splendor start nahi ho rahi, customer ka number 98765 43210 hai", "haan", "हाँ", "ok"],
+            ["haan chal gayi", "purana hi saaf kiya", "labour 150", "98765 43210"])
+
+
+@pytest.mark.asyncio
+async def test_repair_memory_lists_and_filters(client, db):
+    r = await client.get("/api/fixes")
+    fixes = r.json()["fixes"]
+    assert r.status_code == 200 and len(fixes) == 29                       # default: live fixes only
+    assert [f["confirmations"] for f in fixes] == sorted((f["confirmations"] for f in fixes), reverse=True)
+    assert all(f["counts_simulated"] and not f["in_review"] and f["steps"] for f in fixes)
+    assert len((await client.get("/api/fixes", params={"trade": "ac"})).json()["fixes"]) == 4
+    for name in ("Splendor Plus", "hero splendor", "SPLENDOR", "splendor"):
+        keys = {f["model_key"] for f in (await client.get("/api/fixes", params={"trade": "bike", "model": name})).json()["fixes"]}
+        assert keys == {"splendor", None}, name
+    tyre = (await client.get("/api/fixes", params={"q": "Puncture!"})).json()["fixes"]
+    assert [f["symptom"][:13] for f in tyre] == ["Tyre ki hawa "]
+    assert (await client.get("/api/fixes", params={"status": "nope"})).status_code == 422
+
+    # an unverified (learned / web) fix: summary, sources and badge only, never followable steps
+    db.fixes.append({"id": "u1", "trade": "bike", "model": None, "model_key": None, "status": "unverified",
+                     "symptom": "Speedometer ki sui hil rahi hai", "cause": "Cable dheeli", "steps": ["Cluster kholo"],
+                     "checks": ["Cable?"], "parts": [], "confirmations": 0, "source": "captured",
+                     "sources": ["https://example.com/speedo"]})
+    assert all(f["id"] != "u1" for f in (await client.get("/api/fixes")).json()["fixes"])
+    review = (await client.get("/api/fixes", params={"status": "review"})).json()["fixes"]
+    assert review == [{"id": "u1", "trade": "bike", "model": None, "model_key": None,
+                       "symptom": "Speedometer ki sui hil rahi hai", "cause": "Cable dheeli", "status": "unverified",
+                       "source": "captured", "sources": ["https://example.com/speedo"], "created_at": None,
+                       "in_review": True, "counts_simulated": False}]
+
+
+@pytest.mark.asyncio
+async def test_screens_see_the_writes_as_soon_as_turn_end_arrives(client, db):
+    """turn_end comes only after the outcome and the billed job are saved: refetch then, no polling."""
+    from conftest import say
+
+    from app import main as main_mod
+
+    m = main_mod.manager
+    job_id, _, _ = await m.create("bike", "hinglish", None)
+    first, last = _hero_turns()
+    for text in first:
+        await say(m, job_id, text)
+    for _ in range(6):
+        _, end, _ = await say(m, job_id, "ho gaya")
+        if end["phase"] == "confirm":
+            break
+    _, end, _ = await say(m, job_id, last[0])                       # "haan chal gayi": outcome recorded
+    assert end["saved"] == {"outcome": True}
+    spark = next(f for f in (await client.get("/api/fixes")).json()["fixes"] if f["symptom"].startswith("Bike start"))
+    assert spark["confirmations"] == 24 and spark["counts_simulated"]   # 23 -> 24, still labelled simulated
+    for text in last[1:]:
+        await say(m, job_id, text)
+    _, end, bill = await say(m, job_id, "haan")
+    assert bill and end["saved"] == {"job": True}
+    other, _, _ = await m.create("bike", "hinglish", None)             # opened, nothing said: not listed
+
+    body = (await client.get("/api/jobs")).text                          # no drain(): already saved
+    jobs = json.loads(body)["jobs"]
+    assert [j["id"] for j in jobs] == [job_id]
+    j = jobs[0]
+    assert j["status"] == "billed" and j["bill"]["total"] == 150 and j["vehicle"]
+    assert j["share_link"].startswith("https://wa.me/?text=")
+    for digits in ("98765", "43210", "3210"):                           # no customer identifier anywhere
+        assert digits not in body
+    assert other not in body
+    assert (await client.get("/api/jobs", params={"status": "all"})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_list_screens_fail_soft_and_can_be_switched_off(client, db, monkeypatch):
+    from app.config import settings
+
+    async def boom(*a, **k):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(db, "list_fixes", boom)
+    monkeypatch.setattr(db, "list_jobs", boom)
+    assert (await client.get("/api/fixes")).status_code == 503
+    assert (await client.get("/api/jobs")).status_code == 503
+
+    object.__setattr__(settings, "demo_lists", False)
+    try:
+        assert (await client.get("/api/fixes")).status_code == 404
+        assert (await client.get("/api/jobs")).status_code == 404
+    finally:
+        object.__setattr__(settings, "demo_lists", True)

@@ -83,7 +83,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env            # add GROQ_API_KEY and GEMINI_API_KEY for the real model
 uvicorn app.main:app --reload   # http://localhost:8000/ready
-python -m pytest                # 162 tests, all offline (+3 real-Postgres tests when RV_PG_DSN is set)
+# all endpoints, try them in the browser: http://localhost:8000/docs
+python -m pytest                # 165 tests, all offline (+4 real-Postgres tests when RV_PG_DSN is set)
 python -m scripts.chat          # talk to the agents in the terminal
 python -m scripts.check_recall  # what recall returns, with similarity and term hits (needs Supabase)
 
@@ -124,6 +125,7 @@ Optional, to show web research: start a new job with a fault the knowledge base 
 - **Verification.** Fixes learned from jobs wait for expert review; the review screen itself is not built yet. Seed procedures are not expert-reviewed.
 - **Bangla.** The agent replies in Bengali, but stored repair steps are Hinglish and are read with the Hindi voice.
 - **Web research.** Search results are summarised by the model and can be wrong; they are always labelled as coming from the internet and saved as unverified. There is no per-mechanic search quota yet beyond the API rate limits.
+- **No login on the list screens.** Repair memory (`GET /api/fixes`) and jobs (`GET /api/jobs`) are open to anyone with the API URL, so they are for synthetic demo data only (`DEMO_LISTS=true`, the default). They return no phone numbers or other customer identifiers, and unreviewed fixes show a summary and source only, never steps. Real customer records would need authentication and per-garage ownership checks first; set `DEMO_LISTS=false` until then.
 - **Scale.** The app runs as one API instance with in-memory rate limits. Graph checkpoints live in memory, and job state is restored from Supabase. It hasn't been load-tested. `smoke_deployed.py` measures P50/P95 from one client; real-device numbers on 4G are still to be collected.
 
 ## Technical audit
