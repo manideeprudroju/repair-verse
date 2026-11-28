@@ -73,7 +73,7 @@ create or replace function match_fixes(
   exclude_ids      uuid[] default '{}',
   match_count      int default 5,
   rrf_k            int default 10,
-  min_similarity   double precision default 0.55,
+  min_similarity   double precision default 0.65,   -- the API passes RECALL_MIN_SIMILARITY explicitly
   min_terms        int default 2
 )
 returns table (

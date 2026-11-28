@@ -37,6 +37,9 @@ class Settings:
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     embed_model: str = os.getenv("EMBED_MODEL", "gemini-embedding-001")
     embed_dims: int = int(os.getenv("EMBED_DIMS", "768"))  # must match vector(768) in the schema
+    # Vector-side relevance gate for recall. Measured on gemini-embedding-001 (768 dims) with
+    # scripts/check_recall.py: real complaints >= 0.68, off-topic lines <= 0.61.
+    recall_min_similarity: float = float(os.getenv("RECALL_MIN_SIMILARITY", "0.65"))
     embed_timeout_s: float = float(os.getenv("EMBED_TIMEOUT_S", "1.0"))
 
     # Web research (HITL, Tavily). Without a key the app never offers an internet search.

@@ -17,7 +17,6 @@ import argparse
 import asyncio
 import sys
 
-LIVE_MIN_SIMILARITY = 0.55
 LIVE_MIN_TERMS = 2
 
 # (query, trade, model_key, should_match)
@@ -40,8 +39,10 @@ PROBES = [
 
 
 async def run(db, embed, recall_query, query, trade, model_key):
+    from app.config import settings
     from app.graph.rules import content_words
 
+    live_min = settings.recall_min_similarity
     q = recall_query(query)
     vec = await embed(q)
     rows = await db._rpc("match_fixes", {"query_text": q, "query_embedding": vec, "p_trade": trade,
@@ -50,7 +51,7 @@ async def run(db, embed, recall_query, query, trade, model_key):
     need = min(LIVE_MIN_TERMS, max(content_words(q), 1))
     for r in rows:
         sim = r.get("similarity")
-        r["pass"] = (r.get("term_hits") or 0) >= need or (sim is not None and sim >= LIVE_MIN_SIMILARITY)
+        r["pass"] = (r.get("term_hits") or 0) >= need or (sim is not None and sim >= live_min)
     return q, vec is not None, rows
 
 
@@ -105,8 +106,9 @@ async def main() -> None:
         lo, hi = min(pos_sims), max(neg_sims)
         print(f"weakest top similarity on real complaints: {lo:.3f}")
         print(f"strongest top similarity on off-topic:     {hi:.3f}")
-        print(f"live gate: {LIVE_MIN_SIMILARITY}  ->  " + ("OK, gate sits between them" if hi < LIVE_MIN_SIMILARITY <= lo
-                                                         else f"consider a value between {hi:.2f} and {lo:.2f}"))
+        gate = settings.recall_min_similarity
+        print(f"live gate (RECALL_MIN_SIMILARITY): {gate}  ->  " + ("OK, gate sits between them" if hi < gate <= lo
+                                                                   else f"consider a value between {hi:.2f} and {lo:.2f}"))
     print("real complaints with no candidate:", misses or "none")
     print("off-topic lines that got a candidate:", leaks or "none")
 

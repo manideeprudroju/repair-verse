@@ -65,7 +65,8 @@ class SupabaseDB:
 
     async def match_fixes(self, query_text, embedding, trade, model_key, exclude_ids, k=5):
         params = {"query_text": query_text, "query_embedding": embedding, "p_trade": trade,
-                  "p_model_key": model_key, "exclude_ids": exclude_ids, "match_count": k}
+                  "p_model_key": model_key, "exclude_ids": exclude_ids, "match_count": k,
+                  "min_similarity": settings.recall_min_similarity}
         return await self._rpc("match_fixes", params)
 
     async def create_job(self, job_id, trade, lang, mechanic_id, state=None):
