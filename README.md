@@ -13,21 +13,38 @@ A roadside mechanic's hands are covered in grease, so typing into a phone doesn'
 ## How it works
 
 ```mermaid
-flowchart LR
+%%{init: {"theme": "base", "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "curve": "basis"}, "themeVariables": {"fontFamily": "Segoe UI, Helvetica, Arial, Liberation Sans, Inter, sans-serif", "fontSize": "15px", "primaryColor": "#ffffff", "primaryTextColor": "#1f2328", "primaryBorderColor": "#57606a", "lineColor": "#6e7781", "textColor": "#1f2328", "edgeLabelBackground": "#ffffff"}}}%%
+flowchart TD
     M([Mechanic speaks]) --> STT[Speech to text<br/>Web Speech API]
-    STT --> O{Orchestrator<br/>phase-aware rules}
+    STT --> O{{Orchestrator<br/>phase-aware rules}}
     O -- "clear haan / nahi" --> B[Pre-computed answer<br/>0 LLM calls]
     O -- "ho gaya" --> G[Guide: next stored step<br/>0 LLM calls]
-    O -- new info --> R[Recall<br/>pgvector + full-text + RRF<br/>relevance-gated]
+    O -- "new info" --> R[(Recall<br/>pgvector + full-text + RRF<br/>relevance-gated)]
+    O -- "explicit: fixed" --> J[JobCard: parts used,<br/>labour, number, approval<br/>0 LLM calls]
+    O -. "fixed / not fixed" .-> C[(Outcome: +1 success or failure<br/>new fixes go to review)]
     R --> D[Diagnosis agent<br/>1 streamed LLM call<br/>typed + validated]
-    R -. "no match" .-> W{Ask first:<br/>search the internet?}
-    W -- haan --> T[Tavily web search<br/>results marked unverified] --> D
+    R -. "no match" .-> W{{Ask first:<br/>search the internet?}}
+    W -- haan --> T[Tavily web search<br/>results marked unverified]
+    T --> D
     W -- nahi --> D
-    O -- "explicit: fixed" --> J[JobCard: parts used,<br/>labour, number, approval]
     B & G & D & J --> S[Safety gate<br/>blocks speech AND progress]
     S --> TTS([Spoken reply])
-    O -. "fixed / not fixed" .-> C[Outcome: +1 success or failure<br/>new fixes go to review]
+
+    classDef voice   fill:#ddf4ff,stroke:#0969da,color:#0a3069,stroke-width:2px
+    classDef rules   fill:#fff8c5,stroke:#9a6700,color:#3b2300,stroke-width:2px
+    classDef instant fill:#dafbe1,stroke:#1a7f37,color:#0f3d1c,stroke-width:2px
+    classDef model   fill:#fbefff,stroke:#8250df,color:#3e1f79,stroke-width:2px
+    classDef safety  fill:#ffebe9,stroke:#cf222e,color:#5c0a0f,stroke-width:3px
+    classDef data    fill:#f6f8fa,stroke:#57606a,color:#1f2328,stroke-width:2px
+    class M,STT,TTS voice
+    class O,W rules
+    class B,G,J instant
+    class D model
+    class S safety
+    class R,C,T data
 ```
+
+Green: answered without a model call. Purple: the one model call a turn can make. Red: the safety gate (code, not an LLM). Grey: data and web lookups. Blue: voice in and out.
 
 **Principle: the LLM proposes, code validates, the state machine decides.**
 
@@ -70,9 +87,12 @@ api/        FastAPI + LangGraph agents          (Render, root dir: api)
   tests/      Splendor flow, audit regressions, follow-up fixes, HTTP contract, rules/safety/parser
   scripts/    chat.py (terminal)  embed_fixes.py  check_recall.py  smoke_deployed.py
 web/        React PWA                           (Vercel, root dir: web)
-supabase/   migrations/001_init.sql  002_audit_hardening.sql  seed.sql  tests/
+supabase/   migrations/001_init.sql  002_audit_hardening.sql  seed.sql  reset_demo.sql  tests/
 render.yaml Render blueprint for the API
+API.md      API reference: every endpoint with real request/response examples
 ```
+
+The API is documented in [API.md](API.md). On a running server, `/docs` lets you try every endpoint in the browser.
 
 ## Run locally
 
@@ -106,6 +126,8 @@ npm run dev                     # http://localhost:5173 (use Chrome for the mic)
 The Supabase secret key lives only on Render. The browser only ever talks to the API.
 
 ## Demo script (Splendor)
+
+Before each recording, run `supabase/reset_demo.sql` in the Supabase SQL editor. It deletes test jobs and the fixes they taught the system, and puts the seed counts back (the spark-plug fix to 23). Then reload the app and open `/ready` to wake the API.
 
 1. "Bhai Splendor start nahi ho rahi, kick se bhi nahi": asks about fuel (1 LLM call)
 2. "haan": spark plug question (instant)
