@@ -1,5 +1,10 @@
-"""LLM access. One interface, two implementations: any OpenAI-compatible provider (DeepInfra, Groq)
-and a scripted fake (tests/offline UI work)."""
+"""LLM access. One interface, two implementations: any OpenAI-compatible provider (Groq, DeepInfra)
+and a scripted fake (tests/offline UI work).
+
+Groq shut down llama-3.3-70b-versatile for free and developer accounts on 16 Aug 2026; its
+recommended replacement is openai/gpt-oss-120b, a reasoning model. For reasoning models we ask for
+low effort, keep the reasoning out of the response, and leave token room for it, so the visible
+output is still exactly "SAY: ... JSON: {...}"."""
 
 from __future__ import annotations
 
@@ -40,8 +45,22 @@ def parse_json_loose(text: str) -> dict:
 PROVIDERS = {
     # provider: (base URL, default model, settings attribute holding the key)
     "deepinfra": ("https://api.deepinfra.com/v1/openai", "meta-llama/Llama-3.3-70B-Instruct-Turbo", "deepinfra_api_key"),
-    "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "groq_api_key"),
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "groq_api_key"),
 }
+
+
+REASONING_TOKENS = 1024  # extra completion budget a reasoning model spends before its visible answer
+
+
+def request_options(model: str, max_tokens: int) -> dict:
+    """Model-specific request fields: reasoning controls go in extra_body (provider extensions)."""
+    m = model.lower()
+    if m.startswith("openai/gpt-oss"):
+        return {"max_tokens": max_tokens + REASONING_TOKENS,
+                "extra_body": {"reasoning_effort": settings.llm_reasoning_effort, "include_reasoning": False}}
+    if m.startswith("qwen/qwen3"):
+        return {"max_tokens": max_tokens, "extra_body": {"reasoning_effort": "none"}}
+    return {"max_tokens": max_tokens}
 
 
 class OpenAICompatLLM:
@@ -60,7 +79,8 @@ class OpenAICompatLLM:
     async def stream(self, messages: list[dict], max_tokens: int = 450) -> AsyncIterator[str]:
         async with LIVE_SLOTS:
             resp = await self.client.chat.completions.create(
-                model=self.model, messages=messages, stream=True, temperature=0.3, max_tokens=max_tokens
+                model=self.model, messages=messages, stream=True, temperature=0.3,
+                **request_options(self.model, max_tokens),
             )
             async for chunk in resp:
                 delta = chunk.choices[0].delta.content if chunk.choices else None
@@ -72,14 +92,19 @@ class OpenAICompatLLM:
         slots = BACKGROUND_SLOTS if background else LIVE_SLOTS
         if skip_if_busy and slots.locked():
             raise Busy()
+        from openai import BadRequestError
+
+        opts = request_options(self.model, max_tokens)
         async with slots:
-            resp = await self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=0.2,
-                max_tokens=max_tokens,
-                response_format={"type": "json_object"},
-            )
+            try:
+                resp = await self.client.chat.completions.create(
+                    model=self.model, messages=messages, temperature=0.2,
+                    response_format={"type": "json_object"}, **opts,
+                )
+            except BadRequestError:  # a model without JSON mode: ask plainly, parse loosely
+                resp = await self.client.chat.completions.create(
+                    model=self.model, messages=messages, temperature=0.2, **opts,
+                )
         return parse_json_loose(resp.choices[0].message.content or "{}")
 
 

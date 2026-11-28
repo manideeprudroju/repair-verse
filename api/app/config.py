@@ -32,6 +32,8 @@ class Settings:
     llm_model: str = os.getenv("LLM_MODEL", "")          # empty = provider default (see services/llm.py)
     llm_base_url: str = os.getenv("LLM_BASE_URL", "")    # empty = provider default
     llm_timeout_s: float = float(os.getenv("LLM_TIMEOUT_S", "15"))
+    # Reasoning models (gpt-oss): keep thinking short so the first spoken word stays fast.
+    llm_reasoning_effort: str = os.getenv("LLM_REASONING_EFFORT", "low")
 
     # Embeddings (Gemini). Without a key, recall falls back to full-text only.
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")

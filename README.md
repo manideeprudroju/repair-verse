@@ -57,7 +57,7 @@ Each turn's badge in the UI shows which path ran: `INSTANT · pre-computed`, `ST
 | App | React + TypeScript PWA (Vite) on Vercel |
 | Voice | Web Speech API (hi-IN / bn-IN / en-IN) for listening, `speechSynthesis` for replies, quick-reply buttons, and a typed input that works with the Wispr Flow keyboard |
 | Agents | FastAPI + LangGraph on Render (Singapore) |
-| LLM | Groq `llama-3.3-70b-versatile` via the OpenAI-compatible API; DeepInfra `meta-llama/Llama-3.3-70B-Instruct-Turbo` as a drop-in backup (one env var) |
+| LLM | Groq `openai/gpt-oss-120b` (low reasoning effort, reasoning kept out of the reply) via the OpenAI-compatible API; DeepInfra `meta-llama/Llama-3.3-70B-Instruct-Turbo` as a drop-in backup (one env var) |
 | Knowledge | Supabase Postgres + pgvector (Singapore, next to the API), `gemini-embedding-001` at 768 dims |
 | Web research | Tavily Search API (basic depth), only after the mechanic says yes |
 
