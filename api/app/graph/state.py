@@ -53,6 +53,7 @@ class RVState(TypedDict, total=False):
     research_offer: bool          # we asked "internet pe research karun?" and await haan/nahi
     research_done: bool           # one web search per job at most
     web: list[dict]               # unverified web results [{title, url, content}] for the LLM
+    clarified: str                # the yes/no question we already asked to be answered with haan/nahi
     warned: list[str]             # safety warnings already spoken in this job
 
     # conversation

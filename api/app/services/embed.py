@@ -54,5 +54,5 @@ async def embed(text: str, task_type: str = "RETRIEVAL_QUERY") -> list[float] | 
             _CACHE.popitem(last=False)
         return vec
     except Exception as e:  # network, quota, timeout: never break the live turn
-        log.warning("embedding failed: %s", e)
+        log.warning("embedding failed: %s", repr(e) if not str(e) else e)  # a timeout has no message
         return None

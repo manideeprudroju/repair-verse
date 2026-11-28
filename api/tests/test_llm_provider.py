@@ -78,3 +78,15 @@ def test_markdown_labels_never_reach_speech():
     tail, js = p.finish()
     assert said + tail == ["Achha, plug check karo.", "Petrol hai?"]
     assert json.loads(js) == {"a": 1}
+
+
+def test_parse_json_loose_survives_real_model_slips():
+    from app.services.llm import parse_json_loose
+
+    whole = {"phase": "diagnose", "yes": {"say": "a"}, "no": {"say": "b"}}
+    # the live gpt-oss slip: top-level object closed early, then continued
+    assert parse_json_loose('{"phase": "diagnose", "yes": {"say": "a"}}, "no": {"say": "b"}}') == whole
+    assert parse_json_loose('```json\n{"a": 1}\n```') == {"a": 1}
+    assert parse_json_loose('{"a": 1}}') == {"a": 1}                      # stray brace
+    assert parse_json_loose('{"a": 1} Hope this helps {x}') == {"a": 1}   # trailing prose with braces
+    assert parse_json_loose('{"a": {"b": 1}') == {"a": {"b": 1}}          # missing final brace

@@ -342,7 +342,8 @@ class JobManager:
     async def _log(self, job_id: str, turn_no: int | None, text: str, final: dict, total_ms: int) -> None:
         try:
             await get_db().log_turns([
-                {"job_id": job_id, "turn_no": turn_no, "role": "mechanic", "text": rules.redact_phones(text)},
+                {"job_id": job_id, "turn_no": turn_no, "role": "mechanic", "text": rules.redact_phones(text),
+                 "route": None, "latency_ms": None},  # PostgREST bulk inserts need the same keys in every row
                 {"job_id": job_id, "turn_no": turn_no, "role": "assistant",
                  "text": rules.redact_phones(" ".join(final.get("streamed") or [])) or "-", "route": final.get("route"),
                  "latency_ms": total_ms},

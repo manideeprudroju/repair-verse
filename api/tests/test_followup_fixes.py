@@ -93,7 +93,7 @@ async def test_research_is_offered_and_runs_only_after_yes(manager, web):
     says = [e["text"] for e in events if e["type"] == "say"]
     assert research and research[0]["sources"] == [{"title": "Speedometer cable fix", "url": "https://example.org/speedo"}]
     assert says[0].startswith("Theek hai, internet pe dhoondh") and says[1].startswith("Internet ke hisaab se")
-    assert events[-1]["route"] == "llm" and events[-1]["research_ms"] is not None and len(web) == 1
+    assert events[-1]["route"] == "research" and events[-1]["research_ms"] is not None and len(web) == 1
     # one search per job: asking again does not spend another credit
     await manager.drain()
     await say(manager, job_id, "internet pe aur dekho")
@@ -117,7 +117,7 @@ async def test_explicit_request_counts_as_consent(manager, web):
     job_id, _, _ = await manager.create("bike", "hinglish", None)
     await say(manager, job_id, "Bhai Splendor start nahi ho rahi, kick se bhi nahi")
     says, end, _ = await say(manager, job_id, "internet pe dekho bhai")
-    assert end["route"] == "llm" and len(web) == 1 and says[0].startswith("Theek hai, internet")
+    assert end["route"] == "research" and len(web) == 1 and says[0].startswith("Theek hai, internet")
 
 
 @pytest.mark.asyncio
@@ -239,3 +239,115 @@ async def test_general_fixes_reach_any_model_and_hero_still_ranks_first():
     assert all(r.get("model_key") in (None, "passion") for r in rows)
     hero = await db.match_fixes(recall_query("Bhai Splendor start nahi ho rahi, kick se bhi nahi"), None, "bike", "splendor", [], 5)
     assert hero[0]["symptom"].startswith("Bike start nahi ho rahi")
+
+
+# --- live-test findings (28 Nov) -------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_recall_embeds_the_cleaned_query(manager, monkeypatch):
+    import app.graph.nodes as nodes
+
+    seen = []
+
+    async def fake_embed(text, task_type="RETRIEVAL_QUERY"):
+        seen.append(text)
+        return None
+
+    monkeypatch.setattr(nodes, "embed", fake_embed)
+    job_id, _, _ = await manager.create("bike", "hinglish", None)
+    await say(manager, job_id, "Bhai Splendor start nahi ho rahi, kick se bhi nahi")
+    assert seen and seen[0] == "splendor start nahi kick"  # what check_recall measures, not the raw sentence
+
+
+@pytest.mark.asyncio
+async def test_ok_after_a_statement_is_not_forced_into_yes_no(db):
+    def script(messages, mode):
+        if mode == "json":
+            return {"yes": {"say": "Toh cable ki problem ho sakti hai, aage check karte hain.", "phase": "diagnose",
+                            "fix": None, "expects": "yes_no"},
+                    "no": {"say": "Theek hai.", "phase": "diagnose", "fix": None, "expects": "open"}}
+        data = {"phase": "diagnose", "fix": None, "expects": "yes_no", "diagnosis": "speedo", "vehicle_model": None,
+                "custom_steps": None,
+                "yes": {"say": "Toh cable ki problem ho sakti hai, aage check karte hain.", "phase": "diagnose",
+                        "fix": None, "expects": "yes_no"},
+                "no": {"say": "Theek hai, gear dekhte hain?", "phase": "diagnose", "fix": None, "expects": "yes_no"}}
+        return "SAY: Cable ko haath se ghuma ke dekho, needle hilti hai?\nJSON: " + json.dumps(data)
+
+    llm = FakeLLM(script)
+    set_llm(llm)
+    m = JobManager()
+    job_id, _, _ = await m.create("bike", "hinglish", None)
+    await say(m, job_id, "Splendor ka speedometer ki sui hil rahi hai aur odometer ruk gaya")
+    await m.drain()
+    _, end, _ = await say(m, job_id, "haan")
+    assert end["route"] == "fast_yes" and end["expects"] == "open"   # the branch made a statement, not a question
+    _, end, _ = await say(m, job_id, "thik hai")
+    assert end["route"] != "clarify"                                    # no "Haan ya nahi mein boliye" loop
+
+
+@pytest.mark.asyncio
+async def test_turn_log_rows_share_keys(manager, db):
+    job_id, _, _ = await manager.create("bike", "hinglish", None)
+    await say(manager, job_id, "Bhai Splendor start nahi ho rahi, kick se bhi nahi")
+    await manager.drain()
+    rows = [r for r in db.turns if r["job_id"] == job_id]
+    assert len(rows) == 2 and set(rows[0]) == set(rows[1])
+
+
+@pytest.mark.asyncio
+async def test_ok_to_a_real_question_asks_once_then_goes_to_the_model(manager):
+    job_id, _, _ = await manager.create("bike", "hinglish", None)
+    await say(manager, job_id, "Bhai Splendor start nahi ho rahi, kick se bhi nahi")   # asks "...petrol hai?"
+    await manager.drain()
+    says, end, _ = await say(manager, job_id, "thik hai")
+    assert end["route"] == "clarify" and "Haan ya nahi" in " ".join(says)
+    _, end, _ = await say(manager, job_id, "thik hai")
+    assert end["route"] != "clarify"                       # never the same nag twice in a row
+
+
+@pytest.mark.asyncio
+async def test_web_advice_is_always_labelled_in_speech(db, web):
+    def script(messages, mode):
+        data = {"phase": "diagnose", "fix": None, "expects": "yes_no", "diagnosis": "speedo cable", "vehicle_model": None,
+                "custom_steps": None, "yes": None, "no": None}
+        if mode == "json":
+            return {"yes": {"say": "Theek.", "phase": "diagnose", "fix": None, "expects": "open"},
+                    "no": {"say": "Theek.", "phase": "diagnose", "fix": None, "expects": "open"}}
+        # the model forgets the "Internet ke hisaab se" opener
+        return "SAY: Speedometer cable ko thoda pull karke dekho, koi kink hai?\nJSON: " + json.dumps(data)
+
+    set_llm(FakeLLM(script))
+    m = JobManager()
+    job_id, _, _ = await m.create("bike", "hinglish", None)
+    await say(m, job_id, "Splendor ka speedometer ki sui hil rahi hai aur odometer ruk gaya")
+    says, end, _ = await say(m, job_id, "haan")
+    assert end["route"] == "research"
+    assert says[0].startswith("Theek hai, internet") and says[1] == "Internet ke hisaab se:"
+
+
+def test_more_ways_to_say_done():
+    from app.graph import rules
+
+    for text in ("kiya", "kar di", "kardiya", "ho chuka", "किया"):
+        assert rules.classify(text) == rules.DONE, text
+    assert rules.classify("kiya bola") != rules.DONE
+
+
+@pytest.mark.asyncio
+async def test_malformed_json_gets_one_quiet_retry(db):
+    good = {"phase": "diagnose", "fix": None, "expects": "yes_no", "diagnosis": "x", "vehicle_model": None,
+            "custom_steps": None, "yes": None, "no": None}
+    replies = iter(['SAY: Petrol hai?\nJSON: {"phase": "diagnose", "fix": null,,, broken',
+                    "SAY: Petrol hai?\nJSON: " + json.dumps(good)])
+
+    def script(messages, mode):
+        if mode == "json":
+            return {"yes": {"say": "Theek.", "phase": "diagnose", "fix": None, "expects": "open"},
+                    "no": {"say": "Theek.", "phase": "diagnose", "fix": None, "expects": "open"}}
+        return next(replies)
+
+    set_llm(FakeLLM(script))
+    m = JobManager()
+    job_id, _, _ = await m.create("bike", "hinglish", None)
+    says, end, _ = await say(m, job_id, "Bhai Splendor start nahi ho rahi, kick se bhi nahi")
+    assert end["route"] == "llm" and end["llm_calls"] == 2 and says == ["Petrol hai?"]

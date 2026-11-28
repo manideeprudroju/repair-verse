@@ -72,6 +72,15 @@ def postgrest_transport(conn):
             table = sql.Identifier(path)
             where = _where(params)
             returning = "return=representation" in request.headers.get("prefer", "")
+            if request.method in ("POST", "PATCH"):  # what real PostgREST rejects with 400
+                rows = body if isinstance(body, list) else [body]
+                if len({tuple(sorted(r)) for r in rows}) > 1:
+                    return httpx.Response(400, json={"code": "PGRST102", "message": "All object keys must match"})
+                cur.execute("select column_name from information_schema.columns where table_name = %s", [path])
+                known = {r[0] for r in cur.fetchall()}
+                unknown = {k for r in rows for k in r} - known
+                if unknown:
+                    return httpx.Response(400, json={"code": "PGRST204", "message": f"unknown columns {sorted(unknown)}"})
             if request.method == "POST":
                 rows = body if isinstance(body, list) else [body]
                 out = []

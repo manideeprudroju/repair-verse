@@ -209,6 +209,11 @@ LINES = {
         "bangla": "ঠিক আছে, ইন্টারনেটে খুঁজছি, একটু দাঁড়ান।",
         "english": "Okay, searching the internet, one moment.",
     },
+    "research_says": {
+        "hinglish": "Internet ke hisaab se:",
+        "bangla": "ইন্টারনেট অনুযায়ী:",
+        "english": "According to the internet:",
+    },
     "research_none": {
         "hinglish": "Internet pe kuch pakka nahi mila.",
         "bangla": "ইন্টারনেটে পাকা কিছু পেলাম না।",

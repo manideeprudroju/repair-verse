@@ -87,6 +87,11 @@ async def classify(state: dict) -> dict:
     return update
 
 
+def _asks(text: str | None) -> bool:
+    """A yes/no answer is only expected after an actual question."""
+    return "?" in (text or "")
+
+
 def _should_recall(state: dict) -> bool:
     """Search again when the mechanic adds material new evidence (audit D1)."""
     utt = state.get("utterance", "")
@@ -121,8 +126,9 @@ def route(state: dict) -> str:
         if (intent in (rules.YES, rules.NO) and pending.get(intent.lower())
                 and pending.get("question") == state.get("question")):
             return "take_branch"
-        if intent in (rules.ACK, rules.DONE) and state.get("expects") == "yes_no":
-            return "clarify"
+        if intent in (rules.ACK, rules.DONE) and state.get("expects") == "yes_no" and _asks(state.get("last_say")):
+            # "theek hai" / "ok" does not answer "Petrol hai?": ask once, then let the model read it in context
+            return "reason" if state.get("clarified") == state.get("question") else "clarify"
         if intent == rules.OTHER and _should_recall(state):
             return "recall"
         return "reason"
@@ -152,7 +158,10 @@ async def recall(state: dict) -> dict:
     else:
         text = f"{state['recall_q']} {utt}"
     query = rules.recall_query(text)
-    emb = await embed(text)
+    # Embed the cleaned query, not the raw sentence: filler words ("...rahi hai aur...") pull every
+    # Hinglish fix closer and let off-topic speech pass the gate. RECALL_MIN_SIMILARITY was measured
+    # on cleaned queries (scripts/check_recall.py).
+    emb = await embed(query) if query else None
     try:
         rows = await get_db().match_fixes(query, emb, state.get("trade") or "bike", state.get("model_key"),
                                           state.get("excluded_ids") or [], 5)
@@ -296,35 +305,39 @@ async def reason(state: dict) -> dict:
     is spoken until its JSON decision has parsed, validated and every sentence has passed the safety
     gate (audit follow-up: no actionable model instruction before validation)."""
     lang = _lang(state)
-    parser, said = SayJsonStream(), []
-    t0, first_token_ms = time.perf_counter(), None
+    said: list[str] = []
+    t0, first_token_ms, attempts = time.perf_counter(), None, 1
 
     def keep_state(route: str, lines_: list[str], blocked: list[str] | None = None) -> dict:
         """Speak only fixed recovery lines and leave phase / fix / step exactly as they were."""
         spoken = emit(state, lines_)
-        return _merge(spoken, {"route": route, "llm_calls": 1, "pending": None,
+        return _merge(spoken, {"route": route, "llm_calls": attempts, "pending": None,
                                "blocked": list(blocked or []) + spoken["blocked"],
                                "expects": "open" if state.get("phase") != "guide" else "done",
                                "timings": dict(state.get("timings") or {}, llm_first_token_ms=first_token_ms)})
 
-    raw: dict | None = None
+    decision = None
     try:
         async with asyncio.timeout(settings.llm_timeout_s):
-            async for chunk in get_llm().stream(reason_messages(state)):
-                if first_token_ms is None:
-                    first_token_ms = int((time.perf_counter() - t0) * 1000)
-                said += parser.feed(chunk)
-        tail, json_text = parser.finish()
-        said += tail
-        try:
-            raw = parse_json_loose(json_text)
-        except Exception as e:
-            log.warning("reason JSON unparseable (%s): %r", e, rules.redact_phones(json_text[:200]))
+            for attempts in (1, 2):  # noqa: B007 (read after the loop) - one quiet retry on malformed JSON
+                parser, said, raw = SayJsonStream(), [], None
+                async for chunk in get_llm().stream(reason_messages(state)):
+                    if first_token_ms is None:
+                        first_token_ms = int((time.perf_counter() - t0) * 1000)
+                    said += parser.feed(chunk)
+                tail, json_text = parser.finish()
+                said += tail
+                try:
+                    raw = parse_json_loose(json_text)
+                except Exception as e:
+                    log.warning("reason JSON unparseable (%s): %r", e, rules.redact_phones(json_text[:200]))
+                decision = parse_decision(raw)
+                if decision is not None and said:
+                    break
     except Exception as e:
         log.warning("reason LLM failed: %s", e)
         return keep_state("llm_error", [line("llm_down", lang)])
 
-    decision = parse_decision(raw)
     if decision is None or not said:  # invalid / truncated output: keep progress, ask again (C6)
         return keep_state("llm_invalid", [line("llm_down", lang)])
     unsafe = [r for r in (SafetyGate.check(x) for x in said) if r]
@@ -333,9 +346,13 @@ async def reason(state: dict) -> dict:
         replacement = gate.filter(next(x for x in said if SafetyGate.check(x)))  # the fixed safe sentence
         return keep_state("llm_blocked", replacement + [line("blocked_followup", lang)], blocked=unsafe)
 
-    # Validated and safe: speak it now.
+    # Validated and safe: speak it now. Advice built on a web search this turn is always labelled as
+    # such in speech, whatever the model wrote (the prompt asks for it, but models skip it).
+    researched = (state.get("timings") or {}).get("research_ms") is not None and bool(state.get("web"))
+    if researched and not any(k in said[0].lower()[:40] for k in ("internet", "इंटरनेट", "ইন্টারনেট")):
+        said = [line("research_says", lang), *said]
     spoken = emit(state, said)
-    base = _merge(spoken, {"route": "llm", "llm_calls": 1, "diagnosis": decision.diagnosis or state.get("diagnosis", ""),
+    base = _merge(spoken, {"route": "research" if researched else "llm", "llm_calls": attempts, "diagnosis": decision.diagnosis or state.get("diagnosis", ""),
                            "timings": dict(state.get("timings") or {}, llm_first_token_ms=first_token_ms)})
     if state.get("intent") == rules.OTHER and state.get("utterance"):
         base["facts"] = [f"Mechanic said: {state['utterance'][:200]}"]
@@ -361,8 +378,9 @@ async def reason(state: dict) -> dict:
             return _merge(base, use_fix(st, fix))
 
     # Still diagnosing (or the LLM decided the current guide is the wrong fix).
-    expects = decision.expects
     question = " ".join(spoken["streamed"])
+    expects = "yes_no" if decision.expects == "yes_no" and _asks(question) else (
+        "open" if decision.expects == "yes_no" else decision.expects)
     pending = vet_branches(state, decision.yes, decision.no, question) if expects == "yes_no" else None
     update = dict(base, phase="diagnose", expects=expects, pending=pending,
                   question=question if expects == "yes_no" else "", research_offer=False)
@@ -386,7 +404,7 @@ async def take_branch(state: dict) -> dict:
         fix = find_candidate(state, branch["fix"])
         st = dict(state, warned=spoken["warned"])
         return _merge(base, spoken, use_fix(st, fix))
-    expects = branch["expects"] if branch["expects"] in ("yes_no", "open") else "open"
+    expects = "yes_no" if branch["expects"] == "yes_no" and _asks(branch["say"]) else "open"
     return _merge(base, spoken, {"phase": "diagnose", "expects": expects,
                                  "question": branch["say"] if expects == "yes_no" else "",
                                  "needs_precompute": expects == "yes_no"})
@@ -394,7 +412,8 @@ async def take_branch(state: dict) -> dict:
 
 async def clarify(state: dict) -> dict:
     q = state.get("question") or state.get("last_say", "")
-    return _merge(emit(state, [line("yes_or_no", _lang(state), q=q)]), {"route": "clarify", "llm_calls": 0})
+    return _merge(emit(state, [line("yes_or_no", _lang(state), q=q)]),
+                  {"route": "clarify", "llm_calls": 0, "clarified": state.get("question") or ""})
 
 
 async def clarify_fixed(state: dict) -> dict:

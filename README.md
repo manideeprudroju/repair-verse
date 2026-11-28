@@ -83,7 +83,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env            # add GROQ_API_KEY and GEMINI_API_KEY for the real model
 uvicorn app.main:app --reload   # http://localhost:8000/ready
-python -m pytest                # 149 tests, all offline (+3 real-Postgres tests when RV_PG_DSN is set)
+python -m pytest                # 162 tests, all offline (+3 real-Postgres tests when RV_PG_DSN is set)
 python -m scripts.chat          # talk to the agents in the terminal
 python -m scripts.check_recall  # what recall returns, with similarity and term hits (needs Supabase)
 

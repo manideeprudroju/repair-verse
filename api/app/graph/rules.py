@@ -55,6 +55,8 @@ _DONE = _n({
     "ho gaya", "ho gya", "hogaya", "hogya", "ho gayi", "ho gai", "kar diya", "kar liya", "kar diya hai", "done",
     "finished", "next", "aage", "agla", "agla step", "next step", "lag gaya", "nikal gaya", "khul gaya",
     "ho gaya hai", "haan ho gaya", "hoye geche", "hoyeche", "korechi", "hoye gechhe",
+    "kiya", "kiya hai", "kar di", "kardi", "kardiya", "kar diya maine", "karliya", "ho chuka", "ho chuka hai",
+    "ho gya hai", "korlam", "किया", "कर दी", "हो चुका",
     "हो गया", "हो गई", "कर दिया", "कर लिया", "अगला", "हो गया है", "लग गया", "निकल गया", "खुल गया", "हाँ हो गया",
     "হয়ে গেছে", "হয়েছে", "করেছি", "পরেরটা", "পরের",
 })

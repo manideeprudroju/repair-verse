@@ -33,13 +33,28 @@ BACKGROUND_SLOTS = asyncio.Semaphore(2)
 
 
 def parse_json_loose(text: str) -> dict:
-    """Parse a JSON object out of model text (tolerates code fences / leading prose)."""
-    text = text.strip()
-    text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end == -1:
+    """Parse the JSON object out of model text. Tolerates code fences, leading prose, trailing prose or
+    braces, and the slip seen live with gpt-oss: the top-level object closed one brace too early and
+    then continued (`{"yes": {...}}, "no": {...}}`)."""
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    start = text.find("{")
+    if start == -1:
         raise ValueError("no JSON object in model output")
-    return json.loads(text[start : end + 1])
+    s, decoder = text[start:], json.JSONDecoder()
+    for _ in range(4):
+        try:
+            obj, end = decoder.raw_decode(s)
+        except json.JSONDecodeError:
+            for k in (1, 2, 3):  # output cut off right before its closing braces
+                try:
+                    return decoder.raw_decode(s.rstrip() + "}" * k)[0]
+                except json.JSONDecodeError:
+                    continue
+            raise
+        if not s[end:].lstrip().startswith(","):
+            return obj  # anything after the object (prose, a stray "}") is ignored
+        s = s[: end - 1] + s[end:]  # closed too early: drop that brace and read on
+    return obj
 
 
 PROVIDERS = {

@@ -196,6 +196,8 @@ class MemoryDB:
         return json.loads(json.dumps(job)) if job and job.get("state") is not None else None
 
     async def log_turns(self, rows):
+        if len({tuple(sorted(r)) for r in rows}) > 1:  # PostgREST rejects this (PGRST102), so must we
+            raise ValueError("All object keys must match")
         self.turns.extend(rows)
 
     async def record_outcome(self, job_id, fix_id, mechanic_id, success):
