@@ -47,11 +47,28 @@ class Decision(BaseModel):
     diagnosis: str = Field(default="", max_length=300)
     vehicle_model: str | None = Field(default=None, max_length=60)
     custom_steps: list[str] | None = None
+    # Guide phase only: the reported result of the current step is as expected (go to the next step) /
+    # the report shows this fix is wrong (leave it). Without fix_wrong the app never drops the fix.
+    step_ok: bool = False
+    fix_wrong: bool = False
+    # What the mechanic is working on: in scope (a two-wheeler / an AC), out of scope (e.g. a car), or unknown.
+    domain: Literal["in_scope", "out_of_scope", "unknown"] = "unknown"
 
     @field_validator("fix", mode="before")
     @classmethod
     def _fix(cls, v):
         return _sid(v)
+
+    @field_validator("domain", mode="before")
+    @classmethod
+    def _domain(cls, v):
+        v = str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+        return v if v in ("in_scope", "out_of_scope") else "unknown"
+
+    @field_validator("step_ok", "fix_wrong", mode="before")
+    @classmethod
+    def _flag(cls, v):
+        return v is True or str(v).strip().lower() in ("true", "yes", "1")
 
     @field_validator("diagnosis", mode="before")
     @classmethod

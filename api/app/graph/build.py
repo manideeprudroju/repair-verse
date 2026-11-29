@@ -9,6 +9,11 @@
                      |--> resume_fix (model confirmed) -> recall -> reason     |
                      |--> jobcard        (parts, labour, number, approval)    |
                      |--> reason / repeat / closed                            /
+                     |--> check_fixed  ("bill bana do" / "start ho gaya" before the check: ask first)
+                     |--> resume_guide (asked early, answer no: finish the remaining steps)
+                     |--> unsupported  (car, truck, fridge...: refused before recall, start over)
+                     |--> close_up     (early finish on a safety-tagged fix: "sab wapas laga diya?")
+                     |--> ask_reading  ("ho gaya" on a voltage / pressure step: "reading kitni aayi?")
     recall finds no vetted match  -> offer_research ("internet pe research karun?")
     "haan" (or "internet pe dekho") -> research (Tavily, unverified hints) -> reason
 """
@@ -22,9 +27,11 @@ from app.graph import nodes
 from app.graph.state import RVState
 
 _ROUTES = ["recall", "reason", "take_branch", "clarify", "clarify_fixed", "nudge", "guide_step", "repair_fixed",
-           "not_fixed", "resume_fix", "jobcard", "repeat", "closed", "research", "decline_research"]
+           "not_fixed", "resume_fix", "jobcard", "repeat", "closed", "research", "decline_research", "check_fixed",
+           "resume_guide", "unsupported", "close_up", "ask_reading"]
 _TO_FINALIZE = ["reason", "take_branch", "clarify", "clarify_fixed", "nudge", "guide_step", "repair_fixed",
-                "jobcard", "repeat", "closed", "offer_research"]
+                "jobcard", "repeat", "closed", "offer_research", "check_fixed", "resume_guide",
+                "unsupported", "close_up", "ask_reading"]
 
 
 def build_graph(checkpointer=None):

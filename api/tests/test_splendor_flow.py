@@ -65,7 +65,8 @@ async def test_splendor_hero_flow(manager, db, llm):
     assert end["phase"] == "done"
     assert bill["phone"] == "9123456780" and bill["bill"] == {"parts": [], "labour": 150, "total": 150}
     assert bill["wa_link"].startswith("https://wa.me/919123456780?text=")
-    assert bill["learned"] == {"cause": spark["cause"], "new": False, "status": "demo", "confirmations": 24}
+    assert bill["learned"] == {"cause": spark["cause"], "new": False, "status": "demo", "confirmations": 24,
+                               "counted": True}
 
     # 8. stored state never keeps the full customer number; the job is closed in the DB
     st = await manager.state(job_id)

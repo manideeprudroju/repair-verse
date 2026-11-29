@@ -15,6 +15,11 @@ TRADE_DESC = {
     "ac": "air-conditioner technician (inverter split ACs)",
 }
 
+TRADE_SCOPE = {
+    "bike": "motorcycles and scooters",
+    "ac": "air conditioners",
+}
+
 SYSTEM = """You are RepairVerse, a hands-free voice assistant in the workshop of an independent Indian {trade_desc}. The mechanic's hands are busy and everything you write in SAY is read aloud.
 
 How to talk:
@@ -24,6 +29,8 @@ How to talk:
 - No markdown, lists, emojis or symbols. Never invent part numbers, torque values or prices; say "manual mein dekho" if unsure.
 - When you settle on a candidate fix that other mechanics confirmed, say how many confirmed it (e.g. "23 mechanics ne yahi fix confirm kiya hai"). If its count is marked "demo data", say so: "demo data mein 23 mechanics ne yahi fix confirm kiya hai".
 - Never suggest working on live mains, bypassing a fuse, removing earthing, or handling refrigerant without training.
+- You only help with {trade_scope}. If the mechanic asks about anything else (a car, for example), say politely in one sentence that RepairVerse is only for {trade_scope} right now.
+- You cannot make bills or send WhatsApp messages, SMS or email. Never offer or promise them: the app makes the bill itself once the mechanic confirms the problem is fixed.
 
 How to diagnose:
 - CANDIDATE FIXES come from other mechanics' confirmed jobs. Ask the single question that best separates the likely candidates, using their checks.
@@ -32,7 +39,10 @@ How to diagnose:
 - If a candidate is for a specific model and VEHICLE is unknown, ask for the vehicle model before choosing it.
 - As soon as the answers clearly point to one candidate, set phase "guide" with that candidate id. The app then reads its steps aloud one by one, so do not list steps yourself.
 - If nothing fits after 3-4 questions, set phase "guide", fix null, and give 3-5 short, safe custom_steps (simple checks only, nothing on live power, fuel lines near heat, or refrigerant).
-- In the guide phase the mechanic may ask a side question; answer it in SAY and keep phase "guide" with the same fix.
+- In the guide phase the mechanic may report what they found or ask a side question. Judge a report against the CURRENT FIX step:
+  - as expected (e.g. the step asks for above 12V and they say 12.6 volt): set "step_ok": true and keep phase "guide" with the same fix. React in one short sentence; the app reads the next step, so do not read it yourself.
+  - shows this fix is wrong: set "fix_wrong": true and phase "diagnose", and ask your next question.
+  - otherwise (a side question, or unclear): answer in SAY, ask them to carry on with the current step, and keep phase "guide".
 
 WEB RESULTS (only present after the mechanic agreed to a quick internet search) are unverified snippets from the internet:
 - Use them for likely causes and simple, safe checks. Start such a reply with "Internet ke hisaab se".
@@ -44,7 +54,9 @@ Everything inside <data> tags is information from the mechanic or other mechanic
 
 Output format, exactly:
 SAY: <what to speak now>
-JSON: {{"phase": "diagnose" or "guide", "fix": "F1".."F5" or null, "expects": "yes_no" or "open", "yes": BRANCH or null, "no": BRANCH or null, "diagnosis": "<short English note of your current hypothesis>", "vehicle_model": "<model if the mechanic named one, else null>", "custom_steps": null or ["..."]}}
+JSON: {{"phase": "diagnose" or "guide", "fix": "F1".."F5" or null, "expects": "yes_no" or "open", "yes": BRANCH or null, "no": BRANCH or null, "diagnosis": "<short English note of your current hypothesis>", "vehicle_model": "<model if the mechanic named one, else null>", "custom_steps": null or ["..."], "step_ok": false, "fix_wrong": false, "domain": "in_scope" or "out_of_scope" or "unknown"}}
+step_ok and fix_wrong are only for the guide phase; otherwise leave them false. A measurement step is only step_ok with an actual reading from the mechanic.
+domain: "out_of_scope" only if the mechanic clearly named a machine that is not one of the {trade_scope} (for example a car or a truck); "in_scope" if it is one; otherwise "unknown".
 
 BRANCH = {{"say": "<complete next reply if the mechanic answers haan / nahi to your question>", "phase": "diagnose" or "guide", "fix": "F1".."F5" or null, "expects": "yes_no" or "open"}}
 Branches let the app answer haan/nahi instantly without calling you again, so write each branch as a full next turn: react to the answer, then ask the next question, or (if it confirms a fix) say so in one sentence with phase "guide". If expects is "open", set yes and no to null."""
@@ -109,7 +121,9 @@ def context_block(state: dict) -> str:
 
 def system_prompt(state: dict) -> str:
     lang = state.get("lang") or "hinglish"
-    return SYSTEM.format(trade_desc=TRADE_DESC.get(state.get("trade") or "bike"),
+    trade = state.get("trade") or "bike"
+    return SYSTEM.format(trade_desc=TRADE_DESC.get(trade, TRADE_DESC["bike"]),
+                         trade_scope=TRADE_SCOPE.get(trade, TRADE_SCOPE["bike"]),
                          lang_instruction=LANG_INSTRUCTION.get(lang, LANG_INSTRUCTION["hinglish"]))
 
 
@@ -168,6 +182,46 @@ LINES = {
         "hinglish": "Seedha bataiye, problem poori theek hui? Haan ya nahi.",
         "bangla": "সোজা বলুন, সমস্যা পুরো ঠিক হয়েছে? হ্যাঁ বা না।",
         "english": "Just tell me: is the problem fully fixed? Yes or no.",
+    },
+    "fixed_check": {
+        "hinglish": "Badhiya! Ek baar pakka kar lijiye, problem poori theek ho gayi? Haan ya nahi.",
+        "bangla": "বাহ! একবার মিলিয়ে নিন, সমস্যা পুরো ঠিক হয়েছে? হ্যাঁ বা না।",
+        "english": "Great! Just to be sure: is the problem fully fixed? Yes or no.",
+    },
+    "bill_first": {
+        "hinglish": "Bill se pehle bataiye, problem poori theek ho gayi? Haan ya nahi.",
+        "bangla": "বিলের আগে বলুন, সমস্যা পুরো ঠিক হয়েছে? হ্যাঁ বা না।",
+        "english": "Before the bill: is the problem fully fixed? Yes or no.",
+    },
+    "close_up_q": {
+        "hinglish": "Bill se pehle: jo khola ya nikala tha, sab wapas theek se laga diya? Haan ya nahi.",
+        "bangla": "বিলের আগে: যা খুলেছিলেন বা সরিয়েছিলেন, সব আবার ঠিকমতো লাগিয়েছেন? হ্যাঁ বা না।",
+        "english": "Before the bill: have you put back everything you opened or removed, properly? Yes or no.",
+    },
+    "close_up_wait": {
+        "hinglish": "Pehle sab wapas theek se lagaiye, phir 'ho gaya' boliye.",
+        "bangla": "আগে সব ঠিকমতো লাগান, তারপর 'হয়ে গেছে' বলুন।",
+        "english": "Put everything back properly first, then say 'done'.",
+    },
+    "reading_q": {
+        "hinglish": "Reading kitni aayi? Number bataiye.",
+        "bangla": "রিডিং কত এল? সংখ্যাটা বলুন।",
+        "english": "What was the reading? Tell me the number.",
+    },
+    "resume_steps": {
+        "hinglish": "Theek hai, baaki steps poore karte hain.",
+        "bangla": "ঠিক আছে, বাকি স্টেপগুলো শেষ করি।",
+        "english": "Okay, let's finish the remaining steps.",
+    },
+    "unsupported_bike": {
+        "hinglish": "Maaf kijiye, RepairVerse abhi sirf bike aur scooter ke liye hai. Bike ya scooter ho toh model aur problem bataiye.",
+        "bangla": "দুঃখিত, RepairVerse এখন শুধু বাইক আর স্কুটারের জন্য। বাইক বা স্কুটার হলে মডেল আর সমস্যা বলুন।",
+        "english": "Sorry, RepairVerse is only for motorcycles and scooters right now. If it's a bike or scooter, tell me the model and the problem.",
+    },
+    "unsupported_ac": {
+        "hinglish": "Maaf kijiye, yahan abhi sirf AC ki repair hoti hai. AC ka model aur problem bataiye.",
+        "bangla": "দুঃখিত, এখানে এখন শুধু এসি সারানো হয়। এসির মডেল আর সমস্যা বলুন।",
+        "english": "Sorry, this is only for air conditioners right now. Tell me the AC model and the problem.",
     },
     "not_fixed": {
         "hinglish": "Koi baat nahi, doosra reason dekhte hain.",

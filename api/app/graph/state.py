@@ -17,7 +17,9 @@ def add_or_reset(current: list | None, update: list | None) -> list:
 
 def add_capped(cap: int):
     def reducer(current: list | None, update: list | None) -> list:
-        return ((current or []) + (update or []))[-cap:]
+        if update is None:  # a node sends None to start over (unsupported vehicle)
+            return []
+        return ((current or []) + update)[-cap:]
     return reducer
 
 
@@ -55,6 +57,10 @@ class RVState(TypedDict, total=False):
     web: list[dict]               # unverified web results [{title, url, content}] for the LLM
     clarified: str                # the yes/no question we already asked to be answered with haan/nahi
     warned: list[str]             # safety warnings already spoken in this job
+    steps_done: bool              # evidence the current fix was carried out (all steps, or last step + "it works")
+    resume_step: int | None       # asked "is it fixed?" mid-guide: the step to resume on a no
+    counted: bool                 # this job's success was recorded (+1 for a vetted fix, or a custom capture)
+    close_up: str | None          # early finish on a safety-tagged fix: "needed" -> "asked" -> cleared
 
     # conversation
     history: Annotated[list[dict], add_capped(HISTORY_CAP)]

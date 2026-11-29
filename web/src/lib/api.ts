@@ -4,7 +4,8 @@ export type Source = { title: string; url: string }
 export type Bill = { parts: { name: string; price: number }[]; labour: number; total: number }
 export type Phase = 'intake' | 'diagnose' | 'guide' | 'confirm' | 'jobcard' | 'done'
 export type Expects = 'yes_no' | 'open' | 'done' | 'phone' | 'part' | 'approve'
-export type Learned = { cause: string | null; new: boolean; confirmations: number; status?: 'demo' | 'verified' | 'unverified' }
+// counted: this job's confirmation was recorded (+1). A bill with nothing learned carries learned: null.
+export type Learned = { cause: string | null; new: boolean; confirmations: number; status?: 'demo' | 'verified' | 'unverified'; counted?: boolean }
 export type TurnEnd = {
   type: 'turn_end'; turn?: number; phase: Phase; expects: Expects; route: string; llm_calls: number
   first_say_ms: number | null; total_ms: number; lock_wait_ms?: number; recall_ms?: number; llm_first_token_ms?: number | null
@@ -17,7 +18,7 @@ export type Fix = { id: string; trade: Trade; model: string | null; model_key?: 
 export type ServerEvent =
   | { type: 'say'; text: string }
   | { type: 'research'; query: string; sources: Source[] }
-  | { type: 'bill'; bill: Bill; phone: string | null; wa_link: string; learned: Learned }
+  | { type: 'bill'; bill: Bill; phone: string | null; wa_link: string; learned: Learned | null }
   | TurnEnd
   | { type: 'error'; message: string }
 export const API = (import.meta.env.VITE_API_URL as string) || 'http://localhost:8000'

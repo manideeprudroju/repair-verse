@@ -100,14 +100,31 @@ def _should_recall(state: dict) -> bool:
     return len(rules.new_terms(utt, state.get("recall_q") or state.get("complaint", ""))) >= 2
 
 
+def _current_step(state: dict) -> str:
+    steps = (state.get("fix") or {}).get("steps") or []
+    idx = state.get("step_idx", 0)
+    return steps[idx] if idx < len(steps) else ""
+
+
 def route(state: dict) -> str:
     phase, intent = state.get("phase") or "intake", state.get("intent")
+    utt = state.get("utterance", "")
     if phase == "done":
         return "closed"
     if intent == rules.REPEAT and state.get("last_say"):
         return "repeat"
+    # A car / truck / fridge is refused before any recall, guidance or learning (unless a supported
+    # model is already established for this job, in which case a passing mention is not the job).
+    if (phase in ("intake", "diagnose", "guide", "confirm") and not state.get("model_key")
+            and rules.unsupported_vehicle(utt, state.get("trade") or "bike")):
+        return "unsupported"
     if phase == "intake":
         return "recall"
+    # "bill bana do" / "start ho gaya" outside the confirm step: ask "is it fully fixed?" first. This comes
+    # before the research offer, a pending model question and step routing; it never bills by itself and
+    # never uses a fix whose model is unconfirmed.
+    if phase in ("diagnose", "guide") and (rules.wants_bill(utt) or rules.says_working(utt)):
+        return "check_fixed"
     if state.get("research_offer"):  # we asked "internet pe research karun?"
         if intent == rules.YES:
             return "research"
@@ -116,7 +133,7 @@ def route(state: dict) -> str:
         if intent in (rules.ACK, rules.DONE):
             return "clarify"
         return "reason"
-    if (phase in ("diagnose", "guide", "confirm") and rules.wants_research(state.get("utterance", ""))
+    if (phase in ("diagnose", "guide") and rules.wants_research(utt)
             and web_search.enabled() and not state.get("research_done")):
         return "research"  # the mechanic asked for it: that is consent
     if phase == "diagnose":
@@ -133,15 +150,29 @@ def route(state: dict) -> str:
             return "recall"
         return "reason"
     if phase == "guide":
-        if intent == rules.DONE:
-            return "guide_step"
+        step = _current_step(state)
+        if rules.is_question(utt):
+            return "reason"  # "ho gaya?" asks; it does not report the step done
+        # Only "I did it" advances without the LLM; a measurement or a condition is judged against the
+        # step by the LLM (which may set step_ok, or fix_wrong to leave this fix).
+        if intent == rules.DONE or (intent == rules.OTHER and rules.completion_report(utt, step)):
+            return "ask_reading" if rules.needs_reading(step) else "guide_step"  # a voltage step needs the number
         if intent in (rules.YES, rules.ACK):
             return "nudge"  # "haan" / "ok" after an instruction is not "done"
         return "reason"
     if phase == "confirm":
-        verdict = rules.outcome(state.get("utterance", ""))
-        return {rules.FIXED: "repair_fixed", rules.NOT_FIXED: "not_fixed",
-                rules.ASK_AGAIN: "clarify_fixed"}.get(verdict, "reason")
+        # Every reply stays in the confirm step: no LLM, so the job cannot drift back into diagnosis.
+        if state.get("close_up") == "asked":  # "jo khola tha, sab wapas laga diya?"
+            return "repair_fixed" if rules.affirms(utt) else "close_up"
+        if rules.wants_bill(utt):  # "haan, bill bana do" = yes only if the part before the request is a clean yes
+            verdict = rules.FIXED if rules.confirms_before_bill(utt) else rules.ASK_AGAIN
+        else:
+            verdict = rules.outcome(utt)
+        if verdict == rules.FIXED and state.get("close_up") == "needed":
+            return "close_up"  # finished early on a safety-tagged fix: confirm it is closed up before the bill
+        if verdict == rules.NOT_FIXED and state.get("resume_step") is not None:
+            return "resume_guide"  # asked early (mid-steps): finish the remaining steps, record nothing
+        return {rules.FIXED: "repair_fixed", rules.NOT_FIXED: "not_fixed"}.get(verdict, "clarify_fixed")
     if phase == "jobcard":
         return "jobcard"
     return "reason"
@@ -271,7 +302,8 @@ def enter_guide(state: dict, fix: dict) -> dict:
     if spoken["blocked"]:
         return unsafe_fix(state, fix, spoken)
     return _merge(spoken, {"phase": "guide", "fix": fix, "step_idx": 0, "expects": "done", "pending": None,
-                           "pending_fix": None, "hinted": True, "question": ""})
+                           "pending_fix": None, "hinted": True, "question": "", "steps_done": False,
+                           "resume_step": None})
 
 
 def use_fix(state: dict, fix: dict) -> dict:
@@ -346,6 +378,12 @@ async def reason(state: dict) -> dict:
         replacement = gate.filter(next(x for x in said if SafetyGate.check(x)))  # the fixed safe sentence
         return keep_state("llm_blocked", replacement + [line("blocked_followup", lang)], blocked=unsafe)
 
+    # The model says the machine is not a two-wheeler (or not an AC): an unknown car model the word list
+    # missed. Its reply is not spoken; the job starts over. A supported model already known is never refused.
+    if decision.domain == "out_of_scope" and not state.get("model_key"):
+        return _merge(_unsupported_update(state), {"llm_calls": attempts, "timings": dict(
+            state.get("timings") or {}, llm_first_token_ms=first_token_ms)})
+
     # Validated and safe: speak it now. Advice built on a web search this turn is always labelled as
     # such in speech, whatever the model wrote (the prompt asks for it, but models skip it).
     researched = (state.get("timings") or {}).get("research_ms") is not None and bool(state.get("web"))
@@ -359,6 +397,18 @@ async def reason(state: dict) -> dict:
     if decision.vehicle_model and not state.get("model_name"):
         base["model_name"] = decision.vehicle_model
     st = dict(state, warned=spoken["warned"])
+
+    # In the guide the fix is kept unless the model says it is wrong (fix_wrong) or names another vetted
+    # fix: a report or a side question must not drop it. step_ok = the reported result fits the step.
+    if state.get("phase") == "guide" and not decision.fix_wrong:
+        current = state.get("fix") or {}
+        other = find_candidate(state, decision.fix) if decision.phase == "guide" else None
+        if not (other and other.get("sid") != current.get("sid")):
+            keep = dict(base, phase="guide", expects="done", pending=None)
+            # A measurement step only moves on with an actual reading in the mechanic's reply.
+            ok = decision.step_ok and (rules.has_reading(state.get("utterance", ""))
+                                       or not rules.needs_reading(_current_step(state)))
+            return _merge(keep, _next_step(st)) if ok else keep
 
     if decision.phase == "guide":
         fix = find_candidate(state, decision.fix)
@@ -416,6 +466,73 @@ async def clarify(state: dict) -> dict:
                   {"route": "clarify", "llm_calls": 0, "clarified": state.get("question") or ""})
 
 
+async def check_fixed(state: dict) -> dict:
+    """Bill asked for, or "start ho gaya" said, outside the confirm step: ask the explicit question.
+    From the guide, the fix and the step are kept: a no resumes the remaining steps (nothing recorded).
+    The fix only counts as performed if this is its last step and the mechanic says it works. With
+    steps left on a safety-tagged fix (fuel, battery, hot engine, mains, refrigerant), a yes is followed by
+    an explicit "is everything closed up?" before the bill (close_up)."""
+    lang, utt = _lang(state), state.get("utterance", "")
+    working = rules.says_working(utt)
+    fix = state.get("fix") or {}
+    steps = fix.get("steps") or []
+    idx = state.get("step_idx", 0)
+    in_guide = state.get("phase") == "guide" and idx < len(steps)
+    q = line("fixed_check" if working else "bill_first", lang)
+    return _merge(emit(state, [q]), {
+        "route": "check_fixed", "llm_calls": 0, "phase": "confirm", "expects": "yes_no", "question": q,
+        "pending": None, "research_offer": False,
+        "steps_done": in_guide and working and idx >= len(steps) - 1,
+        "resume_step": idx if in_guide else None,
+        "close_up": "needed" if in_guide and idx < len(steps) - 1 and fix.get("safety_tags") else None})
+
+
+async def close_up(state: dict) -> dict:
+    """Early finish on a safety-tagged fix: no bill until the mechanic confirms everything is closed up."""
+    lang = _lang(state)
+    utt = state.get("utterance", "")
+    if state.get("close_up") == "asked" and not rules.is_question(utt):
+        say = line("close_up_wait", lang)  # "nahi", "kal laga dunga", "ek bolt baaki": put it back first
+    else:
+        say = line("close_up_q", lang)
+    return _merge(emit(state, [say]), {"route": "close_up", "llm_calls": 0, "phase": "confirm", "expects": "yes_no",
+                                       "question": say, "close_up": "asked"})
+
+
+async def ask_reading(state: dict) -> dict:
+    """ "ho gaya" on a step whose result is a value: ask for the number; the step does not advance."""
+    return _merge(emit(state, [line("reading_q", _lang(state))]), {"route": "ask_reading", "llm_calls": 0,
+                                                                   "expects": "done"})
+
+
+async def resume_guide(state: dict) -> dict:
+    """Asked "is it fixed?" early and the answer was no: carry on with the same step."""
+    fix = state.get("fix") or {}
+    steps = fix.get("steps") or []
+    idx = state.get("resume_step") or 0
+    spoken = emit(state, [line("resume_steps", _lang(state))] + steps[idx:idx + 1])
+    base = {"route": "resume_guide", "llm_calls": 0}
+    if spoken["blocked"]:
+        return _merge(base, unsafe_fix(state, fix, spoken))
+    return _merge(spoken, base, {"phase": "guide", "expects": "done", "step_idx": idx, "resume_step": None,
+                                 "question": "", "steps_done": False, "close_up": None})
+
+
+def _unsupported_update(state: dict) -> dict:
+    trade = state.get("trade") or "bike"
+    return _merge(emit(state, [line("unsupported_ac" if trade == "ac" else "unsupported_bike", _lang(state))]),
+                  {"route": "unsupported", "llm_calls": 0, "phase": "intake", "expects": "open", "complaint": "",
+                   "recall_q": "", "candidates": [], "excluded_ids": [], "ruled_out": [], "facts": None,
+                   "diagnosis": "", "fix": None, "pending_fix": None, "pending": None, "step_idx": 0,
+                   "question": "", "research_offer": False, "web": [], "model_name": None,
+                   "steps_done": False, "resume_step": None, "close_up": None})
+
+
+async def unsupported(state: dict) -> dict:
+    """A car, truck, fridge...: refused before recall, guidance or learning; the job starts over."""
+    return _unsupported_update(state)
+
+
 async def clarify_fixed(state: dict) -> dict:
     fact = f"Asked if fixed, mechanic said: {state.get('utterance', '')[:200]}"
     return _merge(emit(state, [line("confirm_again", _lang(state))]),
@@ -426,29 +543,34 @@ async def nudge(state: dict) -> dict:
     return _merge(emit(state, [line("say_done", _lang(state))]), {"route": "nudge", "llm_calls": 0})
 
 
-async def guide_step(state: dict) -> dict:
+def _next_step(state: dict) -> dict:
+    """Read the next stored step, or after the last one ask "is it fixed?" (all steps done = evidence)."""
     fix = state.get("fix") or {}
     steps = fix.get("steps") or []
     idx = state.get("step_idx", 0) + 1
-    base = {"route": "guide_step", "llm_calls": 0}
     if idx < len(steps):
         spoken = emit(state, [steps[idx]])
         if spoken["blocked"]:
-            return _merge(base, unsafe_fix(state, fix, spoken))
-        return _merge(spoken, base, {"step_idx": idx})
+            return unsafe_fix(state, fix, spoken)
+        return _merge(spoken, {"step_idx": idx})
     q = line("confirm_q", _lang(state))
-    return _merge(emit(state, [q]), base, {"step_idx": idx, "phase": "confirm", "expects": "yes_no", "question": q})
+    return _merge(emit(state, [q]), {"step_idx": idx, "phase": "confirm", "expects": "yes_no", "question": q,
+                                     "steps_done": True, "resume_step": None})
+
+
+async def guide_step(state: dict) -> dict:
+    return _merge({"route": "guide_step", "llm_calls": 0}, _next_step(state))
 
 
 async def not_fixed(state: dict) -> dict:
     fix = state.get("fix") or {}
     excluded = list(state.get("excluded_ids") or []) + ([fix["id"]] if fix.get("id") else [])
     ruled = list(state.get("ruled_out") or []) + ([fix["cause"]] if fix.get("cause") else [])
-    record = {"fix_id": fix["id"], "success": False} if fix.get("id") else None
+    record = {"fix_id": fix["id"], "success": False} if fix.get("id") and state.get("steps_done") else None
     return _merge(emit(state, [line("not_fixed", _lang(state))]),
                   {"excluded_ids": excluded, "ruled_out": ruled, "fix": None, "phase": "diagnose",
                    "facts": [f"Tried, did not fix it: {fix.get('cause', '-')}"], "record": record,
-                   "pending": None, "question": ""})
+                   "pending": None, "question": "", "steps_done": False, "resume_step": None, "close_up": None})
 
 
 async def repeat(state: dict) -> dict:
@@ -483,10 +605,19 @@ def _bill_say(bill: dict, lang: str) -> str:
 
 
 async def repair_fixed(state: dict) -> dict:
-    """The mechanic explicitly confirmed the fault is gone. Record it, then start the bill."""
+    """The mechanic explicitly confirmed the fault is gone. Record it, then start the bill.
+    A vetted fix gets its +1 only with evidence it was carried out: all its steps were walked through,
+    or its last step was reached and the mechanic said it works. A custom fix (LLM steps) goes to the
+    expert-review queue under the same rule. A repair with no fix in play is billed but teaches nothing."""
     lang = _lang(state)
     fix = state.get("fix") or {}
-    record = {"fix_id": fix.get("id"), "success": True, "custom": not fix.get("id")}
+    evidence = bool(state.get("steps_done"))
+    if fix.get("id"):
+        record = {"fix_id": fix["id"], "success": True} if evidence else None
+    elif fix.get("steps"):
+        record = {"fix_id": None, "success": True, "custom": True} if evidence else None
+    else:
+        record = None
     todo = [{"name": _part_name(p), "price": int(p.get("price") or 0)} for p in fix.get("parts") or [] if p.get("name")]
     labour = fix.get("labour_inr")
     bill = {"parts": [], "labour": settings.default_labour_inr if labour is None else int(labour)}
@@ -499,6 +630,7 @@ async def repair_fixed(state: dict) -> dict:
         card = {"stage": "phone", "todo": [], "bill": bill, "phone": None}
         expects = "phone"
     return _merge(emit(state, say), {"phase": "jobcard", "expects": expects, "jobcard": card, "record": record,
+                                     "counted": record is not None, "resume_step": None, "close_up": None,
                                      "facts": ["Outcome: mechanic confirmed the fault is fixed"],
                                      "route": "repair_fixed", "llm_calls": 0, "question": ""})
 
@@ -548,6 +680,8 @@ async def jobcard(state: dict) -> dict:
         return done([_bill_say(bill, lang)], "phone")
 
     if stage == "approve":
+        if rules.is_question(utt):  # "haan?" / "kitna hua?" is not an approval
+            return done([line("approve_again", lang)], "approve")
         intent = rules.classify(utt)
         if intent == rules.YES:
             return _finalize_bill(state, card, bill, base)
@@ -585,9 +719,17 @@ def _finalize_bill(state: dict, card: dict, bill: dict, base: dict) -> dict:
     phone = card.get("phone")
     bill = dict(bill, total=_total(bill))
     fix = state.get("fix") or {}
+    counted = bool(fix.get("id")) and bool(state.get("counted"))
+    if fix.get("id"):  # a vetted fix: +1 only if this job's outcome was recorded
+        learned = {"cause": fix.get("cause"), "new": False, "status": fix.get("status"), "counted": counted,
+                   "confirmations": int(fix.get("confirmations") or 0) + (1 if counted else 0)}
+    elif fix.get("steps") and state.get("counted"):  # custom steps that worked: summarised for expert review
+        learned = {"cause": fix.get("cause"), "new": True, "status": fix.get("status"), "counted": False,
+                   "confirmations": 0}
+    else:  # nothing in play to learn from: the bill claims nothing
+        learned = None
     event = {"type": "bill", "bill": bill, "phone": phone, "wa_link": _wa_link(state, bill, phone),
-             "learned": {"cause": fix.get("cause"), "new": not fix.get("id"), "status": fix.get("status"),
-                         "confirmations": int(fix.get("confirmations") or 0) + (1 if fix.get("id") else 0)}}
+             "learned": learned}
     get_stream_writer()(event)
     stored = dict(bill, phone=_mask(phone))  # the full number goes to the client only (privacy)
     return _merge(emit(state, [line("bill_ready", lang)]), base,

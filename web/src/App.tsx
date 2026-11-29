@@ -4,7 +4,7 @@ import { Highlight, JobsScreen, MemoryScreen, VerseView } from './Screens'
 import { canListen, cancelSpeech, drain, listen, onMicState, speak, stopListening } from './lib/speech'
 
 type Msg = { id: number; who: 'me' | 'ai' | 'mem'; text: string; badge?: string; warn?: boolean; sources?: Source[]; mem?: Highlight }
-type BillData = { bill: Bill; phone: string | null; wa: string; learned: Learned }
+type BillData = { bill: Bill; phone: string | null; wa: string; learned: Learned | null }
 type Status = 'idle' | 'starting' | 'listening' | 'thinking' | 'speaking'
 type MicIssue = 'denied' | 'no-mic' | 'network' | 'unsupported'
 type Server = 'checking' | 'waking' | 'ready' | 'demo' | 'nokey' | 'nodb' | 'down'
@@ -39,6 +39,10 @@ function badge(e: TurnEnd): string {
     case 'fast_yes': case 'fast_no': return `Instant · pre-computed · ${e.total_ms} ms`
     case 'llm': return `1 LLM call · first words ${e.first_say_ms} ms`
     case 'guide_step': return e.phase === 'confirm' ? 'Check' : `Step ${(e.step ?? 0) + 1} / ${e.steps}`
+    case 'check_fixed': return 'Check'
+    case 'resume_guide': case 'ask_reading': return `Step ${(e.step ?? 0) + 1} / ${e.steps}`
+    case 'close_up': return 'Check'
+    case 'unsupported': return 'Not supported'
     case 'repair_fixed': return 'Repair confirmed'
     case 'llm_blocked': return 'Safety gate · blocked'
     case 'unsafe_step': return 'Safety gate · step skipped'
@@ -134,7 +138,7 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
           // A repair the memory did not have (no matched fix): sent for review, shown in The Verse.
           if (Lr?.new) onLearned({ cause: Lr.cause ?? 'New repair', model: lastModel.current, trade, from: 0, to: 0, simulated: false, at: Date.now(), isNew: true })
           // Existing fix whose list lookup did not land: the bill's count is (count when retrieved) + 1.
-          else if (Lr && Lr.cause && learnedFor.current !== j && Lr.confirmations > 0) {
+          else if (Lr && Lr.cause && Lr.counted !== false && learnedFor.current !== j && Lr.confirmations > 0) {
             learnedFor.current = j
             onLearned({ cause: Lr.cause, model: lastModel.current, trade, from: Lr.confirmations - 1, to: Lr.confirmations, simulated: Lr.status === 'demo', at: Date.now() }) } }
         else if (e.type === 'turn_end') { got = true; if (e.model) lastModel.current = e.model; job.current!.turn = e.turn ?? job.current!.turn + 1; setEnd(e); setTrace(t => [...t, e])
@@ -205,6 +209,7 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
   const pi = PHASES.findIndex(p => p.k === phase)
   const sub = phase === 'guide' && end?.step != null ? `Step ${end.step + 1} of ${end.steps}` : phase === 'confirm' ? 'Is it fixed?' : phase === 'intake' ? 'Describe the fault' : phase === 'jobcard' ? 'Bill being drafted' : phase === 'done' ? 'All complete' : end?.model ?? ''
   const L = bill?.learned
+  const learnt = !!L && (L.new || L.counted !== false)  // the bill only claims learning that happened
   const qr = phase !== 'done' ? (QR[lang][end?.expects ?? 'open'] ?? []) : []
 
   return (<div className={'app garage' + (job.current ? ' injob' : '') + (hidden ? ' hide' : '')}>
@@ -243,9 +248,9 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
         {bill.bill.parts.map((p, i) => <div key={i}><span>{p.name}</span><b>₹{p.price}</b></div>)}
         <div><span>Labour</span><b>₹{bill.bill.labour}</b></div><div className="tot"><span>Total</span><b>₹{bill.bill.total}</b></div>
         <a className="wa" href={bill.wa} target="_blank" rel="noopener noreferrer">Send bill on WhatsApp</a>
-        <p className="learn">{L?.new ? 'New fix sent for expert review' : `${L?.confirmations} mechanics have now confirmed this fix`}
-          {L?.status && <span className={`tag ${L.status}`}>{L.status === 'demo' ? 'Demo data' : L.status}</span>}</p>
-        {L && <button className="verse-bill-link" onClick={openVerse}>See your contribution in The Verse ↗</button>}</div>}
+        {learnt && L && <><p className="learn">{L.new ? 'New fix sent for expert review' : `${L.confirmations} mechanics have now confirmed this fix`}
+          {L.status && <span className={`tag ${L.status}`}>{L.status === 'demo' ? 'Demo data' : L.status}</span>}</p>
+        <button className="verse-bill-link" onClick={openVerse}>See your contribution in The Verse ↗</button></>}</div>}
     </main>
     <footer>
       {micIssue && <div className="notice" role="alert"><p>{MIC_MSG[micIssue]}</p><div className="acts">
