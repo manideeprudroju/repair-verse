@@ -33,10 +33,17 @@ async function fetchWithin(url: string, init: RequestInit, ms: number, msg: stri
   finally { clearTimeout(t) }
 }
 export const uuid = () => crypto.randomUUID()
-// A sleeping free server can hold a request for a long time: give up after 12 s and try again.
-export async function ping(): Promise<boolean> {
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 12000)
-  try { return (await fetch(`${API}/ready`, { signal: ac.signal })).ok } catch { return false } finally { clearTimeout(t) }
+// What the server can do. /health is liveness (no outside calls) and says which features have keys;
+// /ready says whether the model key and the database work. null = not reachable (yet).
+// A sleeping free server can hold a request for a long time: each check gives up after 12 s.
+export type ServerInfo = { ready: boolean; llmKey: boolean; db: boolean; provider: string; research: boolean; embeddings: boolean }
+export async function serverInfo(): Promise<ServerInfo | null> {
+  try {
+    const h = await fetchWithin(`${API}/health`, {}, 12000, 'timeout'); if (!h.ok) return null
+    const hj = await h.json()
+    const r = await fetchWithin(`${API}/ready`, {}, 12000, 'timeout'); const rj = await r.json().catch(() => ({}))
+    return { ready: r.ok, llmKey: !!rj.llm_key, db: !!rj.db, provider: String(hj.llm ?? ''), research: !!hj.research, embeddings: !!hj.embeddings }
+  } catch { return null }
 }
 // Which listed fix a job used. Events carry trade, vehicle and cause but no fix id, so a fix must
 // have the same trade and cause AND fit the vehicle: a model-specific fix only matches that model

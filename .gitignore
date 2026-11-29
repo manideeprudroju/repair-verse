@@ -10,10 +10,10 @@ venv/
 node_modules/
 dist/
 
-# Secrets
+# Secrets: every .env file at any depth (api/.env, web/.env.local, ...), except the templates
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # OS / editors
 .DS_Store

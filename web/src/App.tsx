@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { API, Bill, Expects, Lang, Learned, Phase, Source, Timeout, Trade, TurnEnd, TurnError, createJob, fetchFixes, matchFix, ping, streamTurn, uuid } from './lib/api'
+import { API, Bill, Expects, Lang, Learned, Phase, Source, Timeout, Trade, TurnEnd, TurnError, createJob, fetchFixes, matchFix, ServerInfo, serverInfo, streamTurn, uuid } from './lib/api'
 import { Highlight, JobsScreen, MemoryScreen, VerseView } from './Screens'
 import { canListen, cancelSpeech, drain, listen, onMicState, speak, stopListening } from './lib/speech'
 
@@ -7,7 +7,7 @@ type Msg = { id: number; who: 'me' | 'ai' | 'mem'; text: string; badge?: string;
 type BillData = { bill: Bill; phone: string | null; wa: string; learned: Learned }
 type Status = 'idle' | 'starting' | 'listening' | 'thinking' | 'speaking'
 type MicIssue = 'denied' | 'no-mic' | 'network' | 'unsupported'
-type Server = 'checking' | 'waking' | 'ready' | 'down'
+type Server = 'checking' | 'waking' | 'ready' | 'demo' | 'nokey' | 'nodb' | 'down'
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 const PHASES: { k: Phase; label: string }[] = [
@@ -30,7 +30,9 @@ const MIC_MSG: Record<MicIssue, string> = {
   'no-mic': 'No microphone found. Connect one and try again, or type below.',
   network: 'Speech recognition could not connect. Check the internet and try again, or type below.',
   unsupported: 'This browser cannot listen. Use Chrome or Edge, or type below.' }
-const SERVER: Record<Server, string> = { checking: 'Connecting…', waking: 'Server waking up…', ready: 'Server ready', down: 'Server offline · Retry' }
+const SERVER: Record<Server, string> = { checking: 'Connecting…', waking: 'Server waking up…', ready: 'Server ready', demo: 'Demo mode · no API keys',
+  nokey: 'Model key not set', nodb: 'Database unavailable · Retry', down: 'Server offline · Retry' }
+const RETRYABLE: Server[] = ['down', 'nodb']
 
 function badge(e: TurnEnd): string {
   switch (e.route) {
@@ -57,6 +59,7 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
   const [bill, setBill] = useState<BillData | null>(null); const [notice, setNotice] = useState('')
   const [failed, setFailed] = useState<{ text: string; msg: string } | null>(null); const [micIssue, setMicIssue] = useState<MicIssue | null>(null)
   const [server, setServer] = useState<Server>('checking'); const [pingN, setPingN] = useState(0); const [micOn, setMicOn] = useState(false)
+  const [info, setInfo] = useState<ServerInfo | null>(null)
   const [typed, setTyped] = useState(''); const [trace, setTrace] = useState<TurnEnd[]>([]); const [inflight, setInflight] = useState(false)
   const job = useRef<{ id: string; token: string; turn: number } | null>(null)
   const active = useRef(false), busy = useRef(false), looping = useRef(false), wantMic = useRef(false), pending = useRef<string | null>(null)
@@ -71,7 +74,10 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
     let stop = false; const t0 = Date.now(); setServer('checking')
     ;(async () => {
       for (;;) {
-        if (await ping()) { if (!stop) setServer('ready'); return }
+        const i = await serverInfo()
+        if (stop) return
+        if (i) { setInfo(i)  // up: say what works and which keys are missing, instead of "offline"
+          setServer(i.ready ? (i.provider === 'fake' ? 'demo' : 'ready') : !i.llmKey ? 'nokey' : 'nodb'); return }
         if (stop) return
         if (Date.now() - t0 > 90000) { setServer('down'); return }
         setServer('waking'); await sleep(4000)
@@ -149,7 +155,7 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
       else if (s === 429) setFailed({ text, msg: 'The server is busy. Wait a few seconds, then retry.' })
       else if (s >= 500) setFailed({ text, msg: `Server error (${s}).` })
       else if (x instanceof Timeout) { setFailed({ text, msg: x.message }); setPingN(n => n + 1) }
-      else { setFailed({ text, msg: `Cannot reach the server${server === 'ready' ? '' : ' (it may still be waking up)'}.` }); if (server !== 'waking') setPingN(n => n + 1) }
+      else { setFailed({ text, msg: `Cannot reach the server${server === 'ready' || server === 'demo' ? '' : ' (it may still be waking up)'}.` }); if (server !== 'waking') setPingN(n => n + 1) }
     }
     finally { if (turnSeq.current === my) setInflight(false) }
     if (turnSeq.current !== my) return
@@ -204,7 +210,7 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
   return (<div className={'app garage' + (job.current ? ' injob' : '') + (hidden ? ' hide' : '')}>
     <header>
       <div className="brand"><span className="logo">R</span><div><h1>RepairVerse</h1><p>Raju Motors · Ranchi</p></div></div>
-      <button className={`pill ${server}`} onClick={() => server === 'down' && setPingN(n => n + 1)} disabled={server !== 'down'} title={server === 'down' ? 'Check again' : undefined}>{SERVER[server]}</button>
+      <button className={`pill ${server}`} onClick={() => RETRYABLE.includes(server) && setPingN(n => n + 1)} disabled={!RETRYABLE.includes(server)} title={RETRYABLE.includes(server) ? 'Check again' : undefined}>{SERVER[server]}</button>
     </header>
     <div className="opts">
       <select value={lang} disabled={!!job.current} onChange={e => setLang(e.target.value as Lang)} aria-label="Language"><option value="hinglish">Hinglish</option><option value="bangla">বাংলা</option><option value="english">English</option></select>
@@ -216,7 +222,11 @@ function Garage({ hidden, onLearned, openVerse }: { hidden: boolean; onLearned: 
     </section>
     <main className="chat" ref={chatRef}>
       {!msgs.length && <div className="empty"><h2>Hands busy? Just talk.</h2><p>Tap the mic and describe the fault, like “Splendor start nahi ho rahi”.</p>
-        {server === 'waking' && <p className="mu">The free server sleeps when idle. The first start can take up to a minute.</p>}</div>}
+        {server === 'waking' && <p className="mu">The free server sleeps when idle. The first start can take up to a minute.</p>}
+        {server === 'demo' && <p className="keynote">Running without API keys: the assistant uses scripted answers and built-in demo data. Add keys to <code>.env</code> for the real model (see <code>.env.example</code>).</p>}
+        {server === 'nokey' && <p className="keynote">Model key not set, so the assistant can't answer yet. Add <code>GROQ_API_KEY</code> to <code>.env</code>, or set <code>LLM_PROVIDER=fake</code> for the scripted demo.</p>}
+        {server === 'nodb' && <p className="keynote">The database is not reachable. Check <code>SUPABASE_URL</code> and <code>SUPABASE_SECRET_KEY</code>, or leave them empty to use the built-in demo data.</p>}
+        {info && (server === 'ready' || server === 'demo') && !info.research && <p className="mu">Web search: key not set.</p>}</div>}
       {msgs.map(m => m.who === 'mem' && m.mem ? (
         <div key={m.id} className="memup" role="status">
           <div className="memtop"><span className="dot" /><b>Repair memory updated</b></div>

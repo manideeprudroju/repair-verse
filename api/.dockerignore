@@ -1,0 +1,10 @@
+# Never bake local keys or environments into the image
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

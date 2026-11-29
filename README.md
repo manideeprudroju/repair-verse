@@ -113,12 +113,26 @@ api/        FastAPI + LangGraph agents          (Render, root dir: api)
 web/        React PWA                           (Vercel, root dir: web)
 supabase/   migrations/001_init.sql  002_audit_hardening.sql  seed.sql  reset_demo.sql  tests/
 render.yaml Render blueprint for the API
+docker-compose.yml  api + web in containers (docker compose up)
+.env.example        every environment variable, with placeholders
 API.md      API reference: every endpoint with real request/response examples
 ```
 
 The API is documented in [API.md](API.md). On a running server, `/docs` lets you try every endpoint in the browser.
 
-## Run locally
+## Run with Docker (no keys needed)
+
+[![docker compose](https://github.com/manideeprudroju/repair-verse/actions/workflows/docker-compose.yml/badge.svg)](https://github.com/manideeprudroju/repair-verse/actions/workflows/docker-compose.yml) Every push starts the app with `docker compose up` and no keys, and checks that it works.
+
+```bash
+docker compose up --build
+```
+
+Open **http://localhost:5173** (Chrome or Edge, for the microphone). The API is on http://localhost:8000; `/docs` lets you try every endpoint.
+
+With no `.env` and no keys, the API runs in **demo mode**: scripted answers, the built-in demo repair memory and no web search. The app says so ("Demo mode · no API keys", "Web search: key not set") and the whole Splendor flow, the 23 → 24 moment and The Verse still work. For the real model, copy `.env.example` to `.env`, set `LLM_PROVIDER=groq` and `GROQ_API_KEY`, optionally `GEMINI_API_KEY`, `TAVILY_API_KEY`, `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, and run the command again. `.env.example` lists every variable; never commit a real `.env`.
+
+## Run locally without Docker
 
 ```bash
 # API: works offline (no keys needed) with LLM_PROVIDER=fake and in-memory seed data

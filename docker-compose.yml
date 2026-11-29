@@ -1,0 +1,57 @@
+# Run the whole app:  docker compose up --build   →  http://localhost:5173
+# Works with no .env and no keys: the API then runs in demo mode (scripted answers, built-in demo
+# data, web search off) and the app says so. For the real model, copy .env.example to .env and fill it.
+services:
+  api:
+    build: ./api
+    ports:
+      - "8000:8000"
+    environment:
+      # LLM: fake (scripted demo, no key) | groq | deepinfra
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-low}
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-15}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EMBED_MODEL: ${EMBED_MODEL:-gemini-embedding-001}
+      EMBED_DIMS: ${EMBED_DIMS:-768}
+      EMBED_TIMEOUT_S: ${EMBED_TIMEOUT_S:-1.0}
+      RECALL_MIN_SIMILARITY: ${RECALL_MIN_SIMILARITY:-0.65}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      RESEARCH_TIMEOUT_S: ${RESEARCH_TIMEOUT_S:-8}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      GARAGE_NAME: ${GARAGE_NAME:-Raju Auto Works}
+      DEFAULT_MECHANIC_ID: ${DEFAULT_MECHANIC_ID:-00000000-0000-0000-0000-000000000001}
+      DEFAULT_LABOUR_INR: ${DEFAULT_LABOUR_INR:-150}
+      JOB_TOKEN_SECRET: ${JOB_TOKEN_SECRET:-}
+      DEMO_LISTS: ${DEMO_LISTS:-true}
+      JOBS_PER_IP_PER_HOUR: ${JOBS_PER_IP_PER_HOUR:-30}
+      TURNS_PER_IP_PER_MINUTE: ${TURNS_PER_IP_PER_MINUTE:-40}
+      MAX_TURNS_PER_JOB: ${MAX_TURNS_PER_JOB:-120}
+      MAX_ACTIVE_JOBS: ${MAX_ACTIVE_JOBS:-300}
+      JOB_IDLE_TTL_S: ${JOB_IDLE_TTL_S:-10800}
+      RECORD_WRITE_TIMEOUT_S: ${RECORD_WRITE_TIMEOUT_S:-4}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        # The browser calls the API directly, so this is the API address as seen from your browser.
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    restart: unless-stopped
