@@ -2,10 +2,22 @@
 # Works with no .env and no keys: the API then runs in demo mode (scripted answers, built-in demo
 # data, web search off) and the app says so. For the real model, copy .env.example to .env and fill it.
 services:
+  web:
+    build:
+      context: ./web
+      args:
+        # The browser calls the API directly, so this is the API address as seen from your browser.
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    ports:
+      - "5173:80"   # the app: open http://localhost:5173
+    depends_on:
+      - api
+    restart: unless-stopped
+
   api:
     build: ./api
     ports:
-      - "8000:8000"
+      - "8000:8000"   # the API the app calls (http://localhost:8000 shows a pointer to the app)
     environment:
       # LLM: fake (scripted demo, no key) | groq | deepinfra
       LLM_PROVIDER: ${LLM_PROVIDER:-fake}
@@ -42,16 +54,4 @@ services:
       interval: 10s
       timeout: 3s
       retries: 6
-    restart: unless-stopped
-
-  web:
-    build:
-      context: ./web
-      args:
-        # The browser calls the API directly, so this is the API address as seen from your browser.
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
-    ports:
-      - "5173:80"
-    depends_on:
-      - api
     restart: unless-stopped

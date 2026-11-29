@@ -37,6 +37,9 @@ jobs:
           js=$(grep -o '/assets/index-[^"]*\.js' index.html | head -1)
           curl -sf "http://localhost:5173$js" | grep -q 'http://localhost:8000'
           curl -sf -o /dev/null http://localhost:5173/some/deep/link
+          # every published port shows a real page, not a default server page or a 404
+          curl -sf http://localhost:5173/ | grep -q '<title>RepairVerse'
+          curl -sf http://localhost:8000/ | grep -q 'RepairVerse API is running'
 
       - name: A demo repair turn works
         run: |

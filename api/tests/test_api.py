@@ -154,3 +154,11 @@ async def test_list_screens_fail_soft_and_can_be_switched_off(client, db, monkey
         assert (await client.get("/api/jobs")).status_code == 404
     finally:
         object.__setattr__(settings, "demo_lists", True)
+
+
+@pytest.mark.asyncio
+async def test_api_root_points_to_the_app(client):
+    r = await client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert "RepairVerse API is running" in r.text and "http://localhost:5173" in r.text
+    assert (await client.head("/")).status_code == 200  # checkers that probe with HEAD see a live page too

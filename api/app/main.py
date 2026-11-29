@@ -24,7 +24,7 @@ from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
@@ -99,6 +99,23 @@ def _llm_configured() -> bool:
         return True
     key_attr = PROVIDERS.get(settings.llm_provider, (None, None, ""))[2]
     return bool(key_attr and getattr(settings, key_attr, ""))
+
+
+_ROOT_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>RepairVerse API</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5">
+<h1>RepairVerse API is running</h1>
+<p>This port is the API that the app talks to. <b>Open the app:</b></p>
+<ul><li>Docker: <a href="http://localhost:5173">http://localhost:5173</a></li>
+<li>Live: <a href="https://repairverse-five.vercel.app">repairverse-five.vercel.app</a></li></ul>
+<p>API: <a href="/docs">/docs</a> · <a href="/health">/health</a> · <a href="/ready">/ready</a></p>
+</body></html>"""
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False, response_class=HTMLResponse)
+async def root():
+    """Whoever opens the API port in a browser gets a pointer to the app, not a bare 404."""
+    return _ROOT_PAGE
 
 
 @app.get("/health")
