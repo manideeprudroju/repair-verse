@@ -4,7 +4,7 @@
 
 Built for the Scaler × Wispr Flow hackathon by Anirban, Manideep and Rathan. Demo trades: two-wheelers (Hero Splendor is the hero flow) and inverter split ACs.
 
-> Live demo: `https://repairverse-five.vercel.app` · Video: `<youtube-url>`
+> Live demo: `https://repairverse-five.vercel.app` · Video: `https://youtu.be/_VvZH1tyU8w`
 
 ## Why
 
